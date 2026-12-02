@@ -426,7 +426,7 @@ public class PolicyManagementActivity extends DumpableActivity
             if (TextUtils.isEmpty(created)) {
               new AlertDialog.Builder(this)
                   .setTitle("Authenticator setup failed")
-                  .setMessage("Android could not create or protect the authenticator secret. No code was enabled.")
+                  .setMessage("Android could not create or protect the authenticator secret. No code was enabled." + (TextUtils.isEmpty(AppSecurity.getTotpSetupError()) ? "" : "\n\nTechnical detail: " + AppSecurity.getTotpSetupError()))
                   .setPositiveButton("OK", null).show();
             } else {
               showTotpSecret(created);
