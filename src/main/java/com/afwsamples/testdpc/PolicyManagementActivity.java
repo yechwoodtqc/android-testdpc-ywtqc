@@ -177,7 +177,7 @@ public class PolicyManagementActivity extends DumpableActivity
     root.addView(title, tp);
 
     TextView message = new TextView(this);
-    message.setText("Set a password now to protect access to device policies. You can also set up an authenticator after the password.");
+    message.setText("A password is required before this app can be used. Set your password to protect access to device policies.");
     message.setTextSize(16);
     message.setTextColor(Color.LTGRAY);
     message.setGravity(Gravity.CENTER);
@@ -194,28 +194,6 @@ public class PolicyManagementActivity extends DumpableActivity
     root.addView(setPassword, bp);
     setPassword.setOnClickListener(v -> showSetPasswordDialog());
 
-    Button authenticator = new Button(this);
-    authenticator.setText("Set up authenticator");
-    authenticator.setAllCaps(false);
-    authenticator.setTextSize(16);
-    LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-1, 52 * dp);
-    ap.topMargin = 10 * dp;
-    root.addView(authenticator, ap);
-    authenticator.setOnClickListener(v -> showTotpSettings());
-
-    Button continueButton = new Button(this);
-    continueButton.setText("Continue without password");
-    continueButton.setAllCaps(false);
-    continueButton.setTextSize(15);
-    LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, 50 * dp);
-    cp.topMargin = 18 * dp;
-    root.addView(continueButton, cp);
-    continueButton.setOnClickListener(v -> {
-      mUnlocked = true;
-      startMainContent();
-    });
-
-    addLockedOptions(root);
     setContentView(root);
   }
 
@@ -265,13 +243,12 @@ public class PolicyManagementActivity extends DumpableActivity
     root.addView(unlock, unlockParams);
     unlock.setOnClickListener(v -> showModernPasswordPage());
 
-    addLockedOptions(root);
     setContentView(root);
   }
 
   private final java.util.concurrent.ExecutorService mPasswordExecutor = java.util.concurrent.Executors.newSingleThreadExecutor();
 
-  private boolean hasAnyLoginMethod() { return AppSecurity.hasPassword(this) || AppSecurity.hasTotp(this); }
+  private boolean hasAnyLoginMethod() { return AppSecurity.hasPassword(this); }
 
   private void showModernPasswordPage() {
     mUnlocked = false;
@@ -735,7 +712,10 @@ public class PolicyManagementActivity extends DumpableActivity
                 .setMessage("Password saved.\nPassword set: " + AppSecurity.formatTime(AppSecurity.getPasswordSetTime(this))
                     + "\nPolicy last edited: " + AppSecurity.formatTime(AppSecurity.getPolicyEditedTime(this)))
                 .setPositiveButton("OK", (savedDialog, which) -> {
-                  if (!mUnlocked) showProtectionScreen();
+                  if (!mUnlocked) {
+                    mUnlocked = true;
+                    startMainContent();
+                  }
                 }).show();
           }
         })
@@ -817,6 +797,14 @@ public class PolicyManagementActivity extends DumpableActivity
           .setMessage(e.getMessage() == null ? "Could not process the policy profile." : e.getMessage())
           .setPositiveButton("OK", null).show();
     }
+  }
+
+  @Override
+  protected void onStop() {
+    if (mUnlocked && AppSecurity.hasPassword(this)) {
+      mUnlocked = false;
+    }
+    super.onStop();
   }
 
   @Override
