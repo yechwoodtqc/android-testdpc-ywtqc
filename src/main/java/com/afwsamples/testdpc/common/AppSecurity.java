@@ -38,6 +38,7 @@ public final class AppSecurity {
   private static final String KEYSTORE_ALIAS = "TestDpcTotpKey";
   private static final int ITERATIONS = 120000;
   private static final int KEY_LENGTH = 256;
+  private static volatile String lastTotpSetupError;
   private static final SecureRandom RANDOM = new SecureRandom();
 
   private AppSecurity() {}
@@ -110,6 +111,7 @@ public final class AppSecurity {
     if (!storeEncryptedTotpSecret(context, encoded)) {
       return null;
     }
+    lastTotpSetupError = null;
     prefs(context).edit().putBoolean(KEY_TOTP_ENABLED, false).apply();
     return encoded;
   }
@@ -171,6 +173,11 @@ public final class AppSecurity {
     }
   }
 
+  /** Returns a diagnostic when authenticator secret creation fails. */
+  public static String getTotpSetupError() {
+    return lastTotpSetupError;
+  }
+
   private static boolean storeEncryptedTotpSecret(Context context, String secret) {
     try {
       SecretKey key = getOrCreateTotpKey();
@@ -183,8 +190,12 @@ public final class AppSecurity {
           .putString(KEY_TOTP_SECRET, Base64.encodeToString(ciphertext, Base64.NO_WRAP))
           .putString(KEY_TOTP_IV, Base64.encodeToString(iv, Base64.NO_WRAP))
           .apply();
+      lastTotpSetupError = null;
       return true;
     } catch (Exception e) {
+      lastTotpSetupError = e.getClass().getSimpleName()
+          + (TextUtils.isEmpty(e.getMessage()) ? "" : ": " + e.getMessage());
+      android.util.Log.e("AppSecurity", "Unable to protect authenticator secret", e);
       return false;
     }
   }
@@ -209,7 +220,8 @@ public final class AppSecurity {
         KEYSTORE_ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
         .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
         .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-        .setKeySize(256)
+        // AES-128 works on a wider range of Android 6 Keymaster implementations.
+        .setKeySize(128)
         .build());
     return generator.generateKey();
   }
