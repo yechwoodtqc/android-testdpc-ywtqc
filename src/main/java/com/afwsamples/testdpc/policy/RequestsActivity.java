@@ -60,6 +60,7 @@ public class RequestsActivity extends Activity {
       String label;
       try { label=getString(restriction.titleResId); } catch(Exception e) { label=restriction.key; }
       if(label==null || label.length()==0) label=restriction.key;
+      final String dialogTitle = label;
       CheckBox cb=new CheckBox(this); cb.setText(label); cb.setTag(restriction.key);
       cb.setOnCheckedChangeListener((b,checked)->{
         String key=(String)b.getTag();
@@ -70,7 +71,7 @@ public class RequestsActivity extends Activity {
         }
         final String[] choices={"Turn restriction ON (block)","Turn restriction OFF (allow)"};
         final int[] choice={0};
-        new AlertDialog.Builder(this).setTitle(label)
+        new AlertDialog.Builder(this).setTitle(dialogTitle)
           .setSingleChoiceItems(choices,0,(dialog,which)->choice[0]=which)
           .setPositiveButton("Save choice",(dialog,which)->{
             selectedRestrictions.put(key,choice[0]==0);
