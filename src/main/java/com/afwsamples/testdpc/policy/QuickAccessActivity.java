@@ -25,14 +25,21 @@ public class QuickAccessActivity extends Activity {
   private static final String KEY_UNINSTALL = "block_uninstallation_by_pkg";
 
   private static final int MENU_MAIN_SCREEN = 7101;
+  private static final int MENU_SETTINGS = 7102;
 
   @Override public boolean onCreateOptionsMenu(Menu menu) {
     MenuItem main = menu.add(Menu.NONE, MENU_MAIN_SCREEN, Menu.NONE, "Main screen");
     main.setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
+    MenuItem settings = menu.add(Menu.NONE, MENU_SETTINGS, Menu.NONE, "Settings");
+    settings.setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
     return true;
   }
 
   @Override public boolean onOptionsItemSelected(MenuItem item) {
+    if (item.getItemId() == MENU_SETTINGS) {
+      startActivity(new Intent(this, QuickAccessSettingsActivity.class));
+      return true;
+    }
     if (item.getItemId() == MENU_MAIN_SCREEN) {
       Intent intent = new Intent(this, PolicyManagementActivity.class);
       intent.putExtra(PolicyManagementActivity.EXTRA_OPEN_FULL_MAIN, true);
