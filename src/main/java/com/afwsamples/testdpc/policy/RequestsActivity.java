@@ -69,16 +69,13 @@ public class RequestsActivity extends Activity {
           return;
         }
         final String[] choices={"Turn restriction ON (block)","Turn restriction OFF (allow)"};
+        final int[] choice={0};
         new AlertDialog.Builder(this).setTitle(label)
-          .setSingleChoiceItems(choices,-1,(dialog,which)->{
-            selectedRestrictions.put(key,which==0);
-            dialog.dismiss();
+          .setSingleChoiceItems(choices,0,(dialog,which)->choice[0]=which)
+          .setPositiveButton("Save choice",(dialog,which)->{
+            selectedRestrictions.put(key,choice[0]==0);
             updateRestrictionSummary();
-          }).setNegativeButton("Cancel",(dialog,which)->{
-            b.setOnCheckedChangeListener(null);
-            b.setChecked(false);
-            b.setOnCheckedChangeListener((button,isChecked)->handleRestrictionToggle(button,isChecked));
-          }).show();
+          }).setNegativeButton("Cancel",(dialog,which)->cb.setChecked(false)).show();
       });
       root.addView(cb);
     }
