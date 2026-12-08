@@ -26,11 +26,11 @@ public class RequestsActivity extends Activity {
   private Spinner appAction, duration, vpnAction;
   private CheckBox requestVpn;
   private TextView appSummary;
-  private int unit;
+  private float density;
 
   @Override public void onCreate(Bundle state) {
     super.onCreate(state);
-    unit = (int)(getResources().getDisplayMetrics().density + .5f);
+    density = getResources().getDisplayMetrics().density;
     if (!AppSecurity.areRequestsEnabled(this)) { finish(); return; }
     ScrollView scroll = new ScrollView(this);
     LinearLayout root = new LinearLayout(this);
@@ -127,5 +127,5 @@ public class RequestsActivity extends Activity {
     LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(50));
     p.topMargin=dp(6);p.bottomMargin=dp(6);return p;
   }
-  private int dp(int n){return n*unit;}
+  private int dp(int n){return (int)(n*density+.5f);}
 }
