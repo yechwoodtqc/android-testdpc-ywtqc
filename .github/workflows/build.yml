@@ -2,7 +2,7 @@ name: Build and test TestDPC
 
 on:
   push:
-    branches: ["master", "review-fixes-*"]
+    branches: ["master", "review-fixes-*", "feature/requests-updates-quick-access"]
   pull_request:
   workflow_dispatch:
 
