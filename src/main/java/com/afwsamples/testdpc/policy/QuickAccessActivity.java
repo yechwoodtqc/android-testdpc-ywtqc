@@ -6,6 +6,8 @@ import android.os.Bundle;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.view.Gravity;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -21,6 +23,26 @@ public class QuickAccessActivity extends Activity {
   private static final String KEY_RESTRICTIONS = "set_user_restrictions";
   private static final String KEY_FRP = "set_factory_reset_protection_policy";
   private static final String KEY_UNINSTALL = "block_uninstallation_by_pkg";
+
+  private static final int MENU_MAIN_SCREEN = 7101;
+
+  @Override public boolean onCreateOptionsMenu(Menu menu) {
+    MenuItem main = menu.add(Menu.NONE, MENU_MAIN_SCREEN, Menu.NONE, "Main screen");
+    main.setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
+    return true;
+  }
+
+  @Override public boolean onOptionsItemSelected(MenuItem item) {
+    if (item.getItemId() == MENU_MAIN_SCREEN) {
+      Intent intent = new Intent(this, PolicyManagementActivity.class);
+      intent.putExtra(PolicyManagementActivity.EXTRA_OPEN_FULL_MAIN, true);
+      intent.putExtra(PolicyManagementActivity.EXTRA_RETURN_TO_QUICK_ACCESS, true);
+      PolicyManagementActivity.authorizeQuickAccessIntent(intent);
+      startActivity(intent);
+      return true;
+    }
+    return super.onOptionsItemSelected(item);
+  }
 
   @Override public void onCreate(Bundle b) {
     super.onCreate(b);
