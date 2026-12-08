@@ -28,6 +28,7 @@ public final class AppSecurity {
   private static final String PREFS = "dpc_app_security";
   private static final String KEY_SALT = "salt";
   private static final String KEY_HASH = "hash";
+  private static final String KEY_HASH_ITERATIONS = "hash_iterations";
   private static final String KEY_PASSWORD_SET = "password_set";
   private static final String KEY_POLICY_EDITED = "policy_edited";
   private static final String KEY_TOTP_SECRET = "totp_secret";
@@ -36,7 +37,8 @@ public final class AppSecurity {
   private static final String KEY_VPN_ENFORCEMENT = "vpn_enforcement";
   private static final String KEY_VPN_PACKAGE = "vpn_package";
   private static final String KEYSTORE_ALIAS = "TestDpcTotpKey";
-  private static final int ITERATIONS = 120000;
+  private static final int ITERATIONS = 40000;
+  private static final int LEGACY_ITERATIONS = 120000;
   private static final int KEY_LENGTH = 256;
   private static volatile String lastTotpSetupError;
   private static final SecureRandom RANDOM = new SecureRandom();
@@ -51,11 +53,12 @@ public final class AppSecurity {
     if (TextUtils.isEmpty(password)) return false;
     byte[] salt = new byte[16];
     RANDOM.nextBytes(salt);
-    byte[] hash = derive(password.toCharArray(), salt);
+    byte[] hash = derive(password.toCharArray(), salt, ITERATIONS);
     if (hash == null) return false;
     prefs(context).edit()
         .putString(KEY_SALT, hex(salt))
         .putString(KEY_HASH, hex(hash))
+        .putInt(KEY_HASH_ITERATIONS, ITERATIONS)
         .putLong(KEY_PASSWORD_SET, System.currentTimeMillis())
         .apply();
     return true;
@@ -67,8 +70,22 @@ public final class AppSecurity {
     String expectedHex = prefs(context).getString(KEY_HASH, null);
     if (saltHex == null || expectedHex == null) return false;
     try {
-      byte[] actual = derive(password.toCharArray(), fromHex(saltHex));
-      return actual != null && MessageDigest.isEqual(actual, fromHex(expectedHex));
+      SharedPreferences p = prefs(context);
+      int storedIterations = p.getInt(KEY_HASH_ITERATIONS, LEGACY_ITERATIONS);
+      byte[] actual = derive(password.toCharArray(), fromHex(saltHex), storedIterations);
+      boolean valid = actual != null && MessageDigest.isEqual(actual, fromHex(expectedHex));
+      // Migrate legacy 120k hashes after a successful verification so future unlocks
+      // are substantially faster on low-power Android 6 hardware.
+      if (valid && storedIterations > ITERATIONS) {
+        byte[] newSalt = new byte[16];
+        RANDOM.nextBytes(newSalt);
+        byte[] newHash = derive(password.toCharArray(), newSalt, ITERATIONS);
+        if (newHash != null) {
+          p.edit().putString(KEY_SALT, hex(newSalt)).putString(KEY_HASH, hex(newHash))
+              .putInt(KEY_HASH_ITERATIONS, ITERATIONS).apply();
+        }
+      }
+      return valid;
     } catch (RuntimeException e) {
       return false;
     }
@@ -289,9 +306,9 @@ public final class AppSecurity {
     return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
   }
 
-  private static byte[] derive(char[] password, byte[] salt) {
+  private static byte[] derive(char[] password, byte[] salt, int iterations) {
     try {
-      PBEKeySpec spec = new PBEKeySpec(password, salt, ITERATIONS, KEY_LENGTH);
+      PBEKeySpec spec = new PBEKeySpec(password, salt, iterations, KEY_LENGTH);
       return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();
     } catch (Exception e) {
       try {
