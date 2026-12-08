@@ -82,6 +82,7 @@ public class PolicyManagementActivity extends DumpableActivity
   /** Legacy extra retained for compatibility; it is deliberately ignored for authentication. */
   @Deprecated public static final String EXTRA_SKIP_PASSWORD = "skip_password";
   public static final String EXTRA_RETURN_TO_QUICK_ACCESS = "return_to_quick_access";
+  public static final String EXTRA_OPEN_FULL_MAIN = "open_full_main";
   private static final String EXTRA_AUTH_SESSION_TOKEN = "auth_session_token";
   private static final Set<String> AUTHORIZED_TOKENS =
       Collections.synchronizedSet(new HashSet<String>());
@@ -130,6 +131,14 @@ public class PolicyManagementActivity extends DumpableActivity
 
   private void startMainContent() {
     if (isFinishing()) return;
+    // Quick Access is the normal post-authentication landing screen. The full
+    // policy editor is opened explicitly from Quick Access's overflow menu.
+    if (!getIntent().getBooleanExtra(EXTRA_OPEN_FULL_MAIN, false)
+        && TextUtils.isEmpty(getIntent().getStringExtra(EXTRA_QUICK_ACTION))) {
+      startActivity(new Intent(this, com.afwsamples.testdpc.policy.QuickAccessActivity.class));
+      finish();
+      return;
+    }
     if (getActionBar() != null) getActionBar().show();
     setContentView(R.layout.activity_main);
     final String quickAction = getIntent().getStringExtra(EXTRA_QUICK_ACTION);
