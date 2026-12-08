@@ -181,10 +181,14 @@ public final class AppSecurity {
   private static boolean storeEncryptedTotpSecret(Context context, String secret) {
     try {
       SecretKey key = getOrCreateTotpKey();
-      byte[] iv = new byte[12];
-      RANDOM.nextBytes(iv);
       Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-      cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(128, iv));
+      // Let AndroidKeyStore generate the nonce. Supplying our own IV is rejected by
+      // several Android 6 Keymaster implementations ("IV not permitted").
+      cipher.init(Cipher.ENCRYPT_MODE, key);
+      byte[] iv = cipher.getIV();
+      if (iv == null || iv.length == 0) {
+        throw new IllegalStateException("AndroidKeyStore did not return an AES-GCM IV");
+      }
       byte[] ciphertext = cipher.doFinal(secret.getBytes("UTF-8"));
       prefs(context).edit()
           .putString(KEY_TOTP_SECRET, Base64.encodeToString(ciphertext, Base64.NO_WRAP))
