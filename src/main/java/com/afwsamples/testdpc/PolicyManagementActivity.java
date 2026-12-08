@@ -618,12 +618,14 @@ public class PolicyManagementActivity extends DumpableActivity
     hp.topMargin = 20 * dp;
     root.addView(heading, hp);
 
+    if (com.afwsamples.testdpc.common.AppSecurity.shouldShowAndroidAuto(this)) {
     Button androidAuto = new Button(this);
     androidAuto.setText("Android Auto mode");
     androidAuto.setAllCaps(false);
     root.addView(androidAuto, new LinearLayout.LayoutParams(-1, 52 * dp));
     androidAuto.setOnClickListener(v -> applyAndroidAutoMode());
-
+    }
+    if (com.afwsamples.testdpc.common.AppSecurity.shouldShowVpnEnforcement(this)) {
     Button vpn = new Button(this);
     vpn.setText("Keep current Always-on VPN enforced");
     vpn.setAllCaps(false);
@@ -631,6 +633,26 @@ public class PolicyManagementActivity extends DumpableActivity
     vp.topMargin = 8 * dp;
     root.addView(vpn, vp);
     vpn.setOnClickListener(v -> enforceCurrentAlwaysOnVpn());
+    }
+    if (com.afwsamples.testdpc.common.AppSecurity.areRequestsEnabled(this)) {
+      Button requests = new Button(this);
+      requests.setText("Requests");
+      requests.setAllCaps(false);
+      LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, 52 * dp);
+      rp.topMargin = 8 * dp;
+      root.addView(requests, rp);
+      requests.setOnClickListener(v ->
+          startActivity(new Intent(this, com.afwsamples.testdpc.policy.RequestsActivity.class)));
+    }
+    Button updates = new Button(this);
+    updates.setText("Updates");
+    updates.setAllCaps(false);
+    LinearLayout.LayoutParams up = new LinearLayout.LayoutParams(-1, 52 * dp);
+    up.topMargin = 8 * dp;
+    root.addView(updates, up);
+    updates.setOnClickListener(v ->
+        startActivity(new Intent(this, com.afwsamples.testdpc.policy.UpdatesActivity.class)));
+
   }
 
   private void applyAndroidAutoMode() {
