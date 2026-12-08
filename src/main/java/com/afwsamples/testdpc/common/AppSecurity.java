@@ -36,6 +36,36 @@ public final class AppSecurity {
   private static final String KEY_TOTP_ENABLED = "totp_enabled";
   private static final String KEY_VPN_ENFORCEMENT = "vpn_enforcement";
   private static final String KEY_VPN_PACKAGE = "vpn_package";
+  private static final String KEY_REQUESTS_ENABLED = "requests_enabled";
+  private static final String KEY_ADMIN_EMAIL = "admin_email";
+  private static final String KEY_SHOW_ANDROID_AUTO = "show_android_auto";
+  private static final String KEY_SHOW_VPN_ENFORCEMENT = "show_vpn_enforcement";
+
+  public static boolean areRequestsEnabled(Context c) {
+    return prefs(c).getBoolean(KEY_REQUESTS_ENABLED, false);
+  }
+  public static void setRequestsEnabled(Context c, boolean enabled) {
+    prefs(c).edit().putBoolean(KEY_REQUESTS_ENABLED, enabled).apply();
+  }
+  public static String getAdminEmail(Context c) {
+    return prefs(c).getString(KEY_ADMIN_EMAIL, "");
+  }
+  public static void setAdminEmail(Context c, String email) {
+    prefs(c).edit().putString(KEY_ADMIN_EMAIL, email == null ? "" : email.trim()).apply();
+  }
+  public static boolean shouldShowAndroidAuto(Context c) {
+    return prefs(c).getBoolean(KEY_SHOW_ANDROID_AUTO, true);
+  }
+  public static void setShowAndroidAuto(Context c, boolean show) {
+    prefs(c).edit().putBoolean(KEY_SHOW_ANDROID_AUTO, show).apply();
+  }
+  public static boolean shouldShowVpnEnforcement(Context c) {
+    return prefs(c).getBoolean(KEY_SHOW_VPN_ENFORCEMENT, true);
+  }
+  public static void setShowVpnEnforcement(Context c, boolean show) {
+    prefs(c).edit().putBoolean(KEY_SHOW_VPN_ENFORCEMENT, show).apply();
+  }
+
   private static final String KEYSTORE_ALIAS = "TestDpcTotpKey";
   private static final int ITERATIONS = 40000;
   private static final int LEGACY_ITERATIONS = 120000;
