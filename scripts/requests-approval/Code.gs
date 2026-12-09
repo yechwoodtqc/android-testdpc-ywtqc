@@ -1,14 +1,14 @@
 /**
  * TestDPC Requests approval service.
  * Deploy as a Web App, execute as the script owner, accessible to anyone.
- * Configure Script Properties: ADMIN_EMAIL and API_KEY (random 32+ character value).
- * Never put the API key in a public repository or email.
+ * Script Properties: ADMIN_EMAIL and API_KEY (random 32+ character value).
  */
 var STORE_PREFIX = "REQ_";
 var REQUEST_TTL_MS = 24 * 60 * 60 * 1000;
 var CODE_TTL_MS = 15 * 60 * 1000;
 var MAX_ATTEMPTS = 5;
 var MAX_BODY_LENGTH = 12000;
+var MAX_PAYLOAD_LENGTH = 6500;
 
 function doPost(e) {
   try {
@@ -16,7 +16,8 @@ function doPost(e) {
     if (!body || body.length > MAX_BODY_LENGTH) return json_({ok:false,error:"invalid_request"});
     var input = JSON.parse(body);
     var props = PropertiesService.getScriptProperties();
-    if (!constantTimeEquals_(String(input.apiKey || ""), String(props.getProperty("API_KEY") || ""))) {
+    var apiKey = String(props.getProperty("API_KEY") || "");
+    if (apiKey.length < 32 || !constantTimeEquals_(String(input.apiKey || ""), apiKey)) {
       return json_({ok:false,error:"unauthorized"});
     }
     if (input.action === "submit") return submit_(input, props);
@@ -25,6 +26,111 @@ function doPost(e) {
   } catch (err) {
     console.error(err);
     return json_({ok:false,error:"server_error"});
+  }
+}
+
+function submit_(input, props) {
+  var admin = String(props.getProperty("ADMIN_EMAIL") || "").trim();
+  if (!admin || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(admin)) {
+    return json_({ok:false,error:"admin_email_not_configured"});
+  }
+  var requestedAdmin = String(input.adminEmail || "").trim().toLowerCase();
+  if (!requestedAdmin || requestedAdmin !== admin.toLowerCase()) {
+    return json_({ok:false,error:"admin_email_mismatch"});
+  }
+  var payload = input.payload;
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return json_({ok:false,error:"invalid_payload"});
+  }
+  var canonical = JSON.stringify(payload);
+  if (canonical.length > MAX_PAYLOAD_LENGTH) return json_({ok:false,error:"payload_too_large"});
+  if (payload.duration !== "Until manually changed") {
+    return json_({ok:false,error:"unsupported_duration"});
+  }
+  if (!Array.isArray(payload.apps) || !Array.isArray(payload.restrictions)) {
+    return json_({ok:false,error:"invalid_payload"});
+  }
+
+  var now = Date.now();
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    prune_();
+    var count = Number(props.getProperty("SUBMITS_LAST_HOUR") || 0);
+    var windowStart = Number(props.getProperty("SUBMITS_WINDOW_START") || 0);
+    if (now - windowStart > 60 * 60 * 1000) { windowStart = now; count = 0; }
+    if (count >= 20) return json_({ok:false,error:"rate_limited"});
+    props.setProperty("SUBMITS_WINDOW_START", String(windowStart));
+    props.setProperty("SUBMITS_LAST_HOUR", String(count + 1));
+
+    var id = Utilities.getUuid().replace(/-/g, "");
+    var adminToken = Utilities.getUuid() + Utilities.getUuid();
+    var hash = sha256_(canonical);
+    var record = {
+      id:id, status:"pending", createdAt:now, expiresAt:now + REQUEST_TTL_MS,
+      payload:payload, payloadHash:hash, adminToken:adminToken, attempts:0
+    };
+    props.setProperty(STORE_PREFIX + id, JSON.stringify(record));
+    var url = ScriptApp.getService().getUrl();
+    var approveUrl = url + "?action=approve&id=" + encodeURIComponent(id)
+      + "&token=" + encodeURIComponent(adminToken);
+    var rejectUrl = url + "?action=reject&id=" + encodeURIComponent(id)
+      + "&token=" + encodeURIComponent(adminToken);
+    var summary = summarize_(payload);
+    try {
+      MailApp.sendEmail({
+        to:admin,
+        subject:"TestDPC change request " + id.substring(0,8),
+        body:"A TestDPC user requested these changes:\n\n" + summary
+          + "\n\nReview: " + approveUrl + "\nReject: " + rejectUrl
+          + "\n\nThe request expires in 24 hours. Approval creates a one-time code.",
+        htmlBody:"<h2>TestDPC change request</h2><pre>" + escapeHtml_(summary)
+          + "</pre><p><a href=\"" + escapeHtml_(approveUrl) + "\">Review and approve</a></p>"
+          + "<p><a href=\"" + escapeHtml_(rejectUrl) + "\">Reject</a></p>"
+          + "<p>Expires in 24 hours. Approval creates a one-time code for the user.</p>"
+      });
+    } catch (mailError) {
+      record.status = "mail_failed"; record.adminToken = ""; save_(record);
+      return json_({ok:false,error:"email_delivery_failed"});
+    }
+    return json_({ok:true,requestId:id,payloadHash:hash,status:"pending"});
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function verify_(input, props) {
+  var id = String(input.requestId || "");
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    var record = load_(id);
+    if (!record || record.status !== "approved") return json_({ok:false,error:"not_approved"});
+    if (Date.now() > record.codeExpiresAt) {
+      record.status = "expired"; save_(record);
+      return json_({ok:false,error:"code_expired"});
+    }
+    if (record.attempts >= MAX_ATTEMPTS) return json_({ok:false,error:"too_many_attempts"});
+    if (!constantTimeEquals_(String(input.payloadHash || ""), record.payloadHash)) {
+      record.attempts++; save_(record);
+      return json_({ok:false,error:"request_mismatch"});
+    }
+    var supplied = String(input.code || "").replace(/\s/g, "");
+    var expected = hmac_(supplied + ":" + id, String(props.getProperty("API_KEY") || ""));
+    if (!/^\d{8}$/.test(supplied) || !constantTimeEquals_(expected, record.codeHash)) {
+      record.attempts++;
+      if (record.attempts >= MAX_ATTEMPTS) record.status = "locked";
+      save_(record);
+      return json_({ok:false,error:"invalid_code",attemptsRemaining:Math.max(0,MAX_ATTEMPTS-record.attempts)});
+    }
+    record.status = "consumed";
+    record.consumedAt = Date.now();
+    record.adminToken = "";
+    record.codeHash = "";
+    save_(record);
+    return json_({ok:true,requestId:id,payloadHash:record.payloadHash,approvedPayload:record.payload});
+  } finally {
+    lock.releaseLock();
   }
 }
 
@@ -40,12 +146,12 @@ function doGet(e) {
   }
   if (record.status !== "pending") return HtmlService.createHtmlOutput("This request has already been processed.");
   var decision = p.action === "approve" ? "approve" : "reject";
-  var base = ScriptApp.getService().getUrl();
-  var confirm = base + "?action=confirm&id=" + encodeURIComponent(p.id)
+  var confirm = ScriptApp.getService().getUrl() + "?action=confirm&id=" + encodeURIComponent(p.id)
     + "&token=" + encodeURIComponent(p.token) + "&decision=" + decision;
   return HtmlService.createHtmlOutput('<!doctype html><meta name="viewport" content="width=device-width">'
-    + '<h2>TestDPC request</h2><p>Confirm ' + decision + ' for request ' + escapeHtml_(p.id.substring(0,8)) + '?</p>'
-    + '<p><a href="' + escapeHtml_(confirm) + '">Confirm ' + decision + '</a></p>');
+    + '<h2>TestDPC request</h2><p>Confirm ' + decision + ' for request '
+    + escapeHtml_(p.id.substring(0,8)) + '?</p><p><a href="' + escapeHtml_(confirm)
+    + '">Confirm ' + decision + '</a></p>');
 }
 
 function confirmDecision_(p) {
@@ -81,7 +187,7 @@ function confirmDecision_(p) {
       to:String(PropertiesService.getScriptProperties().getProperty("ADMIN_EMAIL")),
       subject:"TestDPC verification code for request " + record.id.substring(0,8),
       body:"The request was approved. Give this 8-digit code to the user who submitted it:\n\n"
-        + code + "\n\nThe code expires in 15 minutes, works once, and is tied to the exact request. Do not forward it to anyone else."
+        + code + "\n\nThe code expires in 15 minutes, works once, and is tied to the exact request."
     });
     return HtmlService.createHtmlOutput("Approved. A one-time verification code was emailed to the administrator. Give that code to the requesting user.");
   } finally {
@@ -91,14 +197,15 @@ function confirmDecision_(p) {
 
 function randomCode_() {
   var hex = Utilities.getUuid().replace(/-/g, "").substring(0, 12);
-  return ("00000000" + (parseInt(hex.substring(0,8),16) % 100000000)).slice(-8);
+  return ("00000000" + (parseInt(hex,16) % 100000000)).slice(-8);
 }
 function summarize_(payload) {
   var out = [];
-  if (payload.apps && payload.apps.length) payload.apps.forEach(function(a) {
-    out.push("App " + String(a.label || a.packageName || "unknown") + " (" + String(a.packageName || "") + "): " + String(a.action || ""));
+  payload.apps.forEach(function(a) {
+    out.push("App " + String(a.label || a.packageName || "unknown") + " ("
+      + String(a.packageName || "") + "): " + String(a.action || ""));
   });
-  if (payload.restrictions && payload.restrictions.length) payload.restrictions.forEach(function(r) {
+  payload.restrictions.forEach(function(r) {
     out.push("Restriction " + String(r.key || "") + ": " + (r.enabled ? "ON (block)" : "OFF (allow)"));
   });
   if (payload.vpn) out.push("VPN: " + String(payload.vpn.action || ""));
