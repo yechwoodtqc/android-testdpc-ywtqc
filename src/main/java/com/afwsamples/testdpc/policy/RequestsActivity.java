@@ -204,11 +204,16 @@ public class RequestsActivity extends Activity {
       new AlertDialog.Builder(this).setMessage("The approval URL must be the HTTPS Google Apps Script Web app URL ending in /exec.").setPositiveButton("OK", null).show();
       return;
     }
-    if (!"Until manually changed".equals(String.valueOf(duration.getSelectedItem()))) {
-      new AlertDialog.Builder(this).setTitle("Duration not available yet")
-          .setMessage("Timed automatic reversal is not implemented in this build. Choose 'Until manually changed' so the app does not promise a reset it cannot perform.")
-          .setPositiveButton("OK", null).show();
-      return;
+    String restoreRecord = AppSecurity.getTimedRestore(this);
+    if (restoreRecord != null) {
+      try {
+        if (new JSONObject(restoreRecord).optLong("expiresAt", 0L) > System.currentTimeMillis()) {
+          new AlertDialog.Builder(this).setTitle("A timed request is already active")
+              .setMessage("Wait for the scheduled restoration before submitting another request.")
+              .setPositiveButton("OK", null).show();
+          return;
+        }
+      } catch (Exception ignored) { }
     }
     try {
       if (appActions.size() != selectedApps.size()) {
@@ -378,6 +383,24 @@ public class RequestsActivity extends Activity {
       return;
     }
     ComponentName admin = new ComponentName(this, com.afwsamples.testdpc.DeviceAdminReceiver.class);
+    long durationMs = durationMillis(payload.optString("duration", "Until manually changed"));
+    if (durationMs < 0L) {
+      showApplyResult("The approved duration is unsupported. No changes were applied.");
+      return;
+    }
+    if (durationMs > 0L) {
+      try {
+        JSONObject snapshot = capturePolicySnapshot(dpm, admin, payload);
+        long expiry = System.currentTimeMillis() + durationMs;
+        snapshot.put("expiresAt", expiry);
+        AppSecurity.setTimedRestore(this, snapshot.toString());
+        TimedPolicyRestoreReceiver.schedule(this, expiry);
+      } catch (Exception e) {
+        AppSecurity.setTimedRestore(this, null);
+        showApplyResult("Could not schedule safe restoration: " + e.getMessage() + ". No changes were applied.");
+        return;
+      }
+    }
     StringBuilder result = new StringBuilder();
     JSONArray appsJson = payload.optJSONArray("apps");
     if (appsJson != null) for (int i=0;i<appsJson.length();i++) {
@@ -427,9 +450,64 @@ public class RequestsActivity extends Activity {
       }
     }
     AppSecurity.markPolicyEdited(this);
-    showApplyResult(result.length()==0
+    String message = result.length()==0
         ? "All approved, supported changes were applied."
-        : "The approval was valid. Some changes may not have been applied: " + result);
+        : "The approval was valid. Some changes may not have been applied: " + result;
+    if (durationMs > 0L) message += "\n\nAutomatic restoration is scheduled for "
+        + AppSecurity.formatTime(System.currentTimeMillis() + durationMs) + ".";
+    showApplyResult(message);
+  }
+
+  private long durationMillis(String value) {
+    if ("Until manually changed".equals(value)) return 0L;
+    if ("1 hour".equals(value)) return 3600000L;
+    if ("6 hours".equals(value)) return 21600000L;
+    if ("12 hours".equals(value)) return 43200000L;
+    if ("1 day".equals(value)) return 86400000L;
+    if ("3 days".equals(value)) return 259200000L;
+    if ("7 days".equals(value)) return 604800000L;
+    if ("30 days".equals(value)) return 2592000000L;
+    return -1L;
+  }
+
+  private JSONObject capturePolicySnapshot(DevicePolicyManager dpm, ComponentName admin,
+      JSONObject payload) throws Exception {
+    JSONObject snapshot = new JSONObject();
+    JSONArray appStates = new JSONArray();
+    JSONArray appsJson = payload.optJSONArray("apps");
+    if (appsJson != null) for (int i=0;i<appsJson.length();i++) {
+      JSONObject app = appsJson.optJSONObject(i);
+      if (app == null) continue;
+      String pkg = app.optString("packageName", "");
+      if (pkg.length() == 0) continue;
+      JSONObject state = new JSONObject();
+      state.put("packageName", pkg);
+      state.put("hidden", dpm.isApplicationHidden(admin, pkg));
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+        try { state.put("suspended", dpm.isPackageSuspended(admin, pkg)); }
+        catch (Exception ignored) { state.put("suspended", false); }
+      }
+      appStates.put(state);
+    }
+    snapshot.put("apps", appStates);
+    JSONArray restrictionStates = new JSONArray();
+    android.os.Bundle current = dpm.getUserRestrictions(admin);
+    JSONArray requested = payload.optJSONArray("restrictions");
+    if (requested != null) for (int i=0;i<requested.length();i++) {
+      JSONObject item = requested.optJSONObject(i);
+      if (item == null) continue;
+      String key = item.optString("key", "");
+      JSONObject state = new JSONObject();
+      state.put("key", key);
+      state.put("enabled", current != null && current.getBoolean(key, false));
+      restrictionStates.put(state);
+    }
+    snapshot.put("restrictions", restrictionStates);
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && payload.has("vpn")) {
+      String previous = dpm.getAlwaysOnVpnPackage(admin);
+      snapshot.put("vpnPackage", previous == null ? JSONObject.NULL : previous);
+    }
+    return snapshot;
   }
 
   private boolean isRestrictionSupportedOnDevice(String key) {
