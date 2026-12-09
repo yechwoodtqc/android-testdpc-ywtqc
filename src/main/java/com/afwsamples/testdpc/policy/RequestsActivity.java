@@ -211,6 +211,12 @@ public class RequestsActivity extends Activity {
       return;
     }
     try {
+      if (appActions.size() != selectedApps.size()) {
+        new AlertDialog.Builder(this).setTitle("Choose an action for every app")
+            .setMessage("One or more selected apps still need an action. Reopen Choose installed apps and finish each selection.")
+            .setPositiveButton("OK", null).show();
+        return;
+      }
       pendingPayload = buildPayload();
       if (pendingPayload.getJSONArray("apps").length() == 0
           && pendingPayload.getJSONArray("restrictions").length() == 0
