@@ -74,7 +74,7 @@ public class RequestsActivity extends Activity {
     restrictionSummary = new TextView(this);
     restrictionSummary.setText("No restrictions selected");
     restrictionSummary.setPadding(0,dp(6),0,dp(6)); root.addView(restrictionSummary);
-    for (UserRestriction restriction : UserRestriction.ALL_USER_RESTRICTIONS) {
+    for (UserRestriction restriction : UserRestriction.ALL_USER_RESTRICTIONS) {\n      if (!isRestrictionSupportedOnDevice(restriction.key)) continue;
       String label;
       try { label=getString(restriction.titleResId); } catch(Exception e) { label=restriction.key; }
       if(label==null || label.length()==0) label=restriction.key;
@@ -351,7 +351,7 @@ public class RequestsActivity extends Activity {
           return;
         }
         JSONObject approved = result.optJSONObject("approvedPayload");
-        if (approved == null || !approved.toString().equals(pendingPayload.toString())
+        if (approved == null || !approved.similar(pendingPayload)
             || !pendingPayloadHash.equals(result.optString("payloadHash"))) {
           new AlertDialog.Builder(RequestsActivity.this).setTitle("Request mismatch")
               .setMessage("The server response did not match the exact request. No policy changes were made.")
