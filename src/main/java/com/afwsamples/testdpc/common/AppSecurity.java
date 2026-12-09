@@ -43,6 +43,7 @@ public final class AppSecurity {
   private static final String KEY_SHOW_ANDROID_AUTO = "show_android_auto";
   private static final String KEY_SHOW_VPN_ENFORCEMENT = "show_vpn_enforcement";
   private static final String KEY_TIMED_RESTORE = "timed_policy_restore";
+  private static final String KEY_UPDATE_MANIFEST_URL = "update_manifest_url";
 
   public static boolean areRequestsEnabled(Context c) {
     return prefs(c).getBoolean(KEY_REQUESTS_ENABLED, false);
@@ -67,6 +68,12 @@ public final class AppSecurity {
   }
   public static void setRequestsApiKey(Context c, String key) {
     prefs(c).edit().putString(KEY_REQUESTS_API_KEY, key == null ? "" : key.trim()).apply();
+  }
+  public static String getUpdateManifestUrl(Context c) {
+    return prefs(c).getString(KEY_UPDATE_MANIFEST_URL, "https://pub-8c6c1a608d4b4a658cebb820e2e8c94a.r2.dev/manifest.json");
+  }
+  public static void setUpdateManifestUrl(Context c, String url) {
+    prefs(c).edit().putString(KEY_UPDATE_MANIFEST_URL, url == null ? "" : url.trim()).apply();
   }
   public static String getTimedRestore(Context c) {
     return prefs(c).getString(KEY_TIMED_RESTORE, null);
