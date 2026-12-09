@@ -1,27 +1,220 @@
 package com.afwsamples.testdpc.policy;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.admin.DevicePolicyManager;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.net.Uri;
+import android.os.AsyncTask;
 import android.os.Bundle;
+import android.os.Environment;
+import android.os.UserManager;
 import android.graphics.Color;
+import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.ScrollView;
+import androidx.core.content.FileProvider;
+import com.afwsamples.testdpc.common.AppSecurity;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.security.MessageDigest;
+import java.util.Locale;
 
-/** Update feed UI. Installs are intentionally unavailable until a signed R2 feed is configured. */
+/** R2 update client. It offers installation only after the APK hash and signing certificate verify. */
 public class UpdatesActivity extends Activity {
+  private LinearLayout root;
+  private TextView status;
+  private String baseUrl;
+  private boolean restoreInstallApps;
+  private boolean restoreUnknownSources;
+
   @Override public void onCreate(Bundle state) {
     super.onCreate(state);
-    LinearLayout root = new LinearLayout(this);
+    baseUrl = AppSecurity.getUpdateManifestUrl(this);
+    root = new LinearLayout(this);
     root.setOrientation(LinearLayout.VERTICAL);
-    int pad = dp(20); root.setPadding(pad,pad,pad,pad);
+    int pad = dp(18); root.setPadding(pad,pad,pad,pad);
     TextView title = new TextView(this);
-    title.setText("Updates"); title.setTextSize(24); title.setTextColor(Color.BLACK);
+    title.setText("Waze Device Updates"); title.setTextSize(23); title.setTextColor(Color.BLACK);
     root.addView(title);
-    TextView body = new TextView(this);
-    body.setText("The Waze Device Updates feed is not connected yet. No update has been downloaded. Install controls will appear only after a newer package has been downloaded and verified.");
-    body.setTextSize(16); body.setPadding(0,dp(16),0,dp(16));
-    root.addView(body);
-    ScrollView scroll = new ScrollView(this); scroll.addView(root); setContentView(scroll);
+    status = new TextView(this);
+    status.setText("Check the R2 update feed for newer installed apps.");
+    status.setPadding(0,dp(12),0,dp(12)); root.addView(status);
+    Button check = new Button(this); check.setText("Check for updates"); check.setAllCaps(false);
+    root.addView(check,new LinearLayout.LayoutParams(-1,dp(50)));
+    check.setOnClickListener(v -> checkFeed());
+    setContentView(root);
+    checkFeed();
   }
-  private int dp(int n) { return (int)(n * getResources().getDisplayMetrics().density + .5f); }
+
+  private void checkFeed() {
+    if (baseUrl == null || !baseUrl.startsWith("https://")) {
+      status.setText("Set a valid HTTPS manifest URL in Quick access settings.");
+      return;
+    }
+    status.setText("Checking update feed…");
+    new AsyncTask<Void,Void,JSONObject>() {
+      String error;
+      @Override protected JSONObject doInBackground(Void... ignored) {
+        try {
+          HttpURLConnection c=(HttpURLConnection)new URL(baseUrl).openConnection();
+          c.setConnectTimeout(15000); c.setReadTimeout(20000); c.setInstanceFollowRedirects(true);
+          InputStream in=c.getInputStream();
+          java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
+          byte[] buf=new byte[4096]; int n; while((n=in.read(buf))!=-1) out.write(buf,0,n);
+          in.close(); c.disconnect();
+          return new JSONObject(new String(out.toByteArray(),"UTF-8"));
+        } catch(Exception e) { error=e.getClass().getSimpleName()+": "+e.getMessage(); return null; }
+      }
+      @Override protected void onPostExecute(JSONObject manifest) {
+        root.removeViews(2,root.getChildCount()-2);
+        if(manifest==null || !manifest.optBoolean("success",true)) {
+          status.setText("Could not read the update manifest: "+(error==null?"invalid manifest":error));
+          return;
+        }
+        JSONArray apps=manifest.optJSONArray("apps");
+        if(apps==null) { status.setText("The update manifest has no apps list."); return; }
+        status.setText(apps.length()+" app update record(s) found.");
+        for(int i=0;i<apps.length();i++) addManifestEntry(apps.optJSONObject(i));
+      }
+    }.executeOnExecutor(AsyncTask.THREAD_POOL_EXECUTOR);
+  }
+
+  private void addManifestEntry(JSONObject item) {
+    if(item==null)return;
+    String pkg=item.optString("packageName","");
+    String name=item.optString("name",pkg);
+    long remoteVersion=item.optLong("versionCode",-1L);
+    if(pkg.length()==0 || remoteVersion<0)return;
+    long installed=0;
+    try { installed=getPackageManager().getPackageInfo(pkg,0).versionCode; }
+    catch(PackageManager.NameNotFoundException ignored) {}
+    TextView label=new TextView(this);
+    label.setText(name+"\nInstalled: "+installed+"   Available: "+remoteVersion);
+    label.setTextSize(16); label.setPadding(0,dp(14),0,dp(4)); root.addView(label);
+    if(remoteVersion<=installed) {
+      TextView current=new TextView(this); current.setText("Up to date"); root.addView(current);
+      return;
+    }
+    Button download=new Button(this); download.setText("Download update"); download.setAllCaps(false);
+    root.addView(download,new LinearLayout.LayoutParams(-1,dp(48)));
+    download.setOnClickListener(v -> downloadAndVerify(item));
+  }
+
+  private void downloadAndVerify(JSONObject item) {
+    status.setText("Downloading "+item.optString("name","update")+"…");
+    new AsyncTask<Void,Void,File>() {
+      String error;
+      @Override protected File doInBackground(Void... ignored) {
+        try {
+          String key=item.optString("apk","");
+          if(key.length()==0 || key.startsWith("/") || key.contains("..")
+              || !key.matches("[A-Za-z0-9._/-]+")) throw new IllegalArgumentException("Invalid APK object key");
+          String url=baseUrl.substring(0,baseUrl.lastIndexOf('/')+1)+key;
+          HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();
+          c.setConnectTimeout(20000); c.setReadTimeout(60000); c.setInstanceFollowRedirects(true);
+          if(c.getResponseCode()!=200) throw new IllegalStateException("HTTP "+c.getResponseCode());
+          File dir=new File(getFilesDir(),"verified-updates");
+          if(!dir.exists() && !dir.mkdirs()) throw new IllegalStateException("Cannot create update cache");
+          File file=new File(dir,item.optString("packageName").replaceAll("[^A-Za-z0-9._-]","_")+".apk");
+          InputStream in=c.getInputStream(); FileOutputStream out=new FileOutputStream(file);
+          MessageDigest digest=MessageDigest.getInstance("SHA-256");
+          byte[] buf=new byte[8192]; int n;
+          while((n=in.read(buf))!=-1){out.write(buf,0,n);digest.update(buf,0,n);}
+          out.flush();out.close();in.close();c.disconnect();
+          if(!hex(digest.digest()).equalsIgnoreCase(item.optString("sha256",""))) {
+            file.delete(); throw new SecurityException("APK SHA-256 does not match the manifest");
+          }
+          PackageInfo archive=getPackageManager().getPackageArchiveInfo(file.getAbsolutePath(),PackageManager.GET_SIGNATURES);
+          if(archive==null || !item.optString("packageName").equals(archive.packageName)) {
+            file.delete(); throw new SecurityException("APK package name does not match the manifest");
+          }
+          if(archive.versionCode < item.optLong("versionCode")) {
+            file.delete(); throw new SecurityException("APK version is older than the manifest");
+          }
+          Signature[] signatures=archive.signatures;
+          if(signatures==null || signatures.length==0) {file.delete();throw new SecurityException("APK has no signing certificate");}
+          boolean certMatches=false;
+          String expected=item.optString("certificateSha256","");
+          for(Signature sig:signatures) {
+            String actual=hex(MessageDigest.getInstance("SHA-256").digest(sig.toByteArray()));
+            if(actual.equalsIgnoreCase(expected)) certMatches=true;
+          }
+          if(!certMatches) {file.delete();throw new SecurityException("APK signing certificate does not match the trusted certificate");}
+          return file;
+        } catch(Exception e){error=e.getClass().getSimpleName()+": "+e.getMessage();return null;}
+      }
+      @Override protected void onPostExecute(File file) {
+        if(file==null){status.setText("Download rejected: "+error);return;}
+        status.setText("Download complete. SHA-256, package name, version, and signing certificate verified.");
+        Button install=new Button(UpdatesActivity.this);
+        install.setText("Install "+item.optString("name","update")); install.setAllCaps(false);
+        root.addView(install,new LinearLayout.LayoutParams(-1,dp(50)));
+        install.setOnClickListener(v -> installVerifiedApk(file));
+      }
+    }.executeOnExecutor(AsyncTask.THREAD_POOL_EXECUTOR);
+  }
+
+  private void installVerifiedApk(File file) {
+    DevicePolicyManager dpm=(DevicePolicyManager)getSystemService(DEVICE_POLICY_SERVICE);
+    ComponentName admin=new ComponentName(this,com.afwsamples.testdpc.DeviceAdminReceiver.class);
+    if(dpm!=null && dpm.isDeviceOwnerApp(getPackageName())) {
+      Bundle restrictions=dpm.getUserRestrictions(admin);
+      restoreInstallApps=restrictions!=null && restrictions.getBoolean(UserManager.DISALLOW_INSTALL_APPS,false);
+      restoreUnknownSources=restrictions!=null && restrictions.getBoolean(UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES,false);
+      try {
+        if(restoreInstallApps)dpm.clearUserRestriction(admin,UserManager.DISALLOW_INSTALL_APPS);
+        if(restoreUnknownSources)dpm.clearUserRestriction(admin,UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES);
+      } catch(Exception e) {
+        restoreInstallRestrictions();
+        status.setText("Could not temporarily allow installation: "+e.getMessage()); return;
+      }
+    }
+    try {
+      Uri uri=FileProvider.getUriForFile(this,"com.afwsamples.testdpc.fileprovider",file);
+      Intent intent=new Intent(Intent.ACTION_INSTALL_PACKAGE);
+      intent.setData(uri);
+      intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+      startActivityForResult(intent,901);
+      status.setText("Android's package installer opened. The install restrictions will be restored when it returns.");
+    } catch(Exception e) {
+      restoreInstallRestrictions();
+      status.setText("Could not open Android installer: "+e.getMessage());
+    }
+  }
+
+  @Override protected void onActivityResult(int requestCode,int resultCode,Intent data) {
+    super.onActivityResult(requestCode,resultCode,data);
+    if(requestCode==901) {
+      restoreInstallRestrictions();
+      status.setText("Installer finished. Previous app-install restrictions have been restored.");
+    }
+  }
+
+  private void restoreInstallRestrictions() {
+    if(!restoreInstallApps && !restoreUnknownSources)return;
+    DevicePolicyManager dpm=(DevicePolicyManager)getSystemService(DEVICE_POLICY_SERVICE);
+    ComponentName admin=new ComponentName(this,com.afwsamples.testdpc.DeviceAdminReceiver.class);
+    if(dpm!=null && dpm.isDeviceOwnerApp(getPackageName())) {
+      if(restoreInstallApps)dpm.addUserRestriction(admin,UserManager.DISALLOW_INSTALL_APPS);
+      if(restoreUnknownSources)dpm.addUserRestriction(admin,UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES);
+    }
+    restoreInstallApps=false;restoreUnknownSources=false;
+  }
+
+  private static String hex(byte[] bytes) {
+    StringBuilder s=new StringBuilder();
+    for(byte b:bytes)s.append(String.format(Locale.US,"%02x",b&255));
+    return s.toString();
+  }
+  private int dp(int n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
 }
