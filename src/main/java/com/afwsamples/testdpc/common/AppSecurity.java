@@ -38,6 +38,8 @@ public final class AppSecurity {
   private static final String KEY_VPN_PACKAGE = "vpn_package";
   private static final String KEY_REQUESTS_ENABLED = "requests_enabled";
   private static final String KEY_ADMIN_EMAIL = "admin_email";
+  private static final String KEY_REQUESTS_URL = "requests_service_url";
+  private static final String KEY_REQUESTS_API_KEY = "requests_api_key";
   private static final String KEY_SHOW_ANDROID_AUTO = "show_android_auto";
   private static final String KEY_SHOW_VPN_ENFORCEMENT = "show_vpn_enforcement";
 
@@ -52,6 +54,18 @@ public final class AppSecurity {
   }
   public static void setAdminEmail(Context c, String email) {
     prefs(c).edit().putString(KEY_ADMIN_EMAIL, email == null ? "" : email.trim()).apply();
+  }
+  public static String getRequestsServiceUrl(Context c) {
+    return prefs(c).getString(KEY_REQUESTS_URL, "");
+  }
+  public static void setRequestsServiceUrl(Context c, String url) {
+    prefs(c).edit().putString(KEY_REQUESTS_URL, url == null ? "" : url.trim()).apply();
+  }
+  public static String getRequestsApiKey(Context c) {
+    return prefs(c).getString(KEY_REQUESTS_API_KEY, "");
+  }
+  public static void setRequestsApiKey(Context c, String key) {
+    prefs(c).edit().putString(KEY_REQUESTS_API_KEY, key == null ? "" : key.trim()).apply();
   }
   public static boolean shouldShowAndroidAuto(Context c) {
     return prefs(c).getBoolean(KEY_SHOW_ANDROID_AUTO, true);
