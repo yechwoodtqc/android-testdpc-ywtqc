@@ -44,7 +44,8 @@ function submit_(input, props) {
   }
   var canonical = JSON.stringify(payload);
   if (canonical.length > MAX_PAYLOAD_LENGTH) return json_({ok:false,error:"payload_too_large"});
-  if (payload.duration !== "Until manually changed") {
+  var allowedDurations = ["Until manually changed","1 hour","6 hours","12 hours","1 day","3 days","7 days","30 days"];
+  if (allowedDurations.indexOf(String(payload.duration || "")) < 0) {
     return json_({ok:false,error:"unsupported_duration"});
   }
   if (!Array.isArray(payload.apps) || !Array.isArray(payload.restrictions)) {
