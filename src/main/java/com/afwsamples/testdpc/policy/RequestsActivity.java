@@ -74,7 +74,8 @@ public class RequestsActivity extends Activity {
     restrictionSummary = new TextView(this);
     restrictionSummary.setText("No restrictions selected");
     restrictionSummary.setPadding(0,dp(6),0,dp(6)); root.addView(restrictionSummary);
-    for (UserRestriction restriction : UserRestriction.ALL_USER_RESTRICTIONS) {\n      if (!isRestrictionSupportedOnDevice(restriction.key)) continue;
+    for (UserRestriction restriction : UserRestriction.ALL_USER_RESTRICTIONS) {
+      if (!isRestrictionSupportedOnDevice(restriction.key)) continue;
       String label;
       try { label=getString(restriction.titleResId); } catch(Exception e) { label=restriction.key; }
       if(label==null || label.length()==0) label=restriction.key;
@@ -114,7 +115,7 @@ public class RequestsActivity extends Activity {
     admin.setPadding(0,dp(12),0,dp(12)); root.addView(admin);
 
     Button send=new Button(this); send.setText("Send request"); send.setAllCaps(false);
-    root.addView(send,buttonParams()); send.setOnClickListener(v->showNotConfigured());
+    root.addView(send,buttonParams()); send.setOnClickListener(v->submitRequest());
     setContentView(scroll);
   }
 
