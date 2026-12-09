@@ -43,7 +43,24 @@ public class QuickAccessSettingsActivity extends Activity {
     adminEmail.setSingleLine(true); adminEmail.setInputType(33);
     adminEmail.setHint("admin@example.com");
     adminEmail.setText(AppSecurity.getAdminEmail(this));
-    root.addView(adminEmail, new LinearLayout.LayoutParams(-1, dp(52)));\n    TextView serviceLabel = new TextView(this);\n    serviceLabel.setText("Requests approval service URL");\n    serviceLabel.setPadding(0, dp(12), 0, dp(4)); root.addView(serviceLabel);\n    requestsUrl = new EditText(this);\n    requestsUrl.setSingleLine(true); requestsUrl.setInputType( android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);\n    requestsUrl.setHint("https://script.google.com/macros/s/.../exec");\n    requestsUrl.setText(AppSecurity.getRequestsServiceUrl(this));\n    root.addView(requestsUrl, new LinearLayout.LayoutParams(-1, dp(52)));\n    TextView keyLabel = new TextView(this);\n    keyLabel.setText("Requests service API key");\n    keyLabel.setPadding(0, dp(8), 0, dp(4)); root.addView(keyLabel);\n    requestsApiKey = new EditText(this);\n    requestsApiKey.setSingleLine(true);\n    requestsApiKey.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);\n    requestsApiKey.setHint("Paste the private key from Apps Script settings");\n    requestsApiKey.setText(AppSecurity.getRequestsApiKey(this));\n    root.addView(requestsApiKey, new LinearLayout.LayoutParams(-1, dp(52)));
+    root.addView(adminEmail, new LinearLayout.LayoutParams(-1, dp(52)));
+    TextView serviceLabel = new TextView(this);
+    serviceLabel.setText("Requests approval service URL");
+    serviceLabel.setPadding(0, dp(12), 0, dp(4)); root.addView(serviceLabel);
+    requestsUrl = new EditText(this);
+    requestsUrl.setSingleLine(true); requestsUrl.setInputType( android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+    requestsUrl.setHint("https://script.google.com/macros/s/.../exec");
+    requestsUrl.setText(AppSecurity.getRequestsServiceUrl(this));
+    root.addView(requestsUrl, new LinearLayout.LayoutParams(-1, dp(52)));
+    TextView keyLabel = new TextView(this);
+    keyLabel.setText("Requests service API key");
+    keyLabel.setPadding(0, dp(8), 0, dp(4)); root.addView(keyLabel);
+    requestsApiKey = new EditText(this);
+    requestsApiKey.setSingleLine(true);
+    requestsApiKey.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+    requestsApiKey.setHint("Paste the private key from Apps Script settings");
+    requestsApiKey.setText(AppSecurity.getRequestsApiKey(this));
+    root.addView(requestsApiKey, new LinearLayout.LayoutParams(-1, dp(52)));
     androidAuto = new CheckBox(this);
     androidAuto.setText("Show Android Auto mode on the lock screen");
     androidAuto.setChecked(AppSecurity.shouldShowAndroidAuto(this));
@@ -60,7 +77,9 @@ public class QuickAccessSettingsActivity extends Activity {
     root.addView(save, new LinearLayout.LayoutParams(-1, dp(52)));
     save.setOnClickListener(v -> {
       AppSecurity.setRequestsEnabled(this, requests.isChecked());
-      AppSecurity.setAdminEmail(this, adminEmail.getText().toString());\n      AppSecurity.setRequestsServiceUrl(this, requestsUrl.getText().toString());\n      AppSecurity.setRequestsApiKey(this, requestsApiKey.getText().toString());
+      AppSecurity.setAdminEmail(this, adminEmail.getText().toString());
+      AppSecurity.setRequestsServiceUrl(this, requestsUrl.getText().toString());
+      AppSecurity.setRequestsApiKey(this, requestsApiKey.getText().toString());
       AppSecurity.setShowAndroidAuto(this, androidAuto.isChecked());
       AppSecurity.setShowVpnEnforcement(this, vpn.isChecked());
       Toast.makeText(this, "Settings saved", Toast.LENGTH_SHORT).show();
