@@ -227,6 +227,7 @@ public class RequestsActivity extends Activity {
       JSONObject body = new JSONObject();
       body.put("action", "submit");
       body.put("apiKey", apiKey);
+      body.put("adminEmail", AppSecurity.getAdminEmail(this));
       body.put("payload", pendingPayload);
       requestInProgress = true;
       postJson(endpoint, body, new NetworkCallback() {
