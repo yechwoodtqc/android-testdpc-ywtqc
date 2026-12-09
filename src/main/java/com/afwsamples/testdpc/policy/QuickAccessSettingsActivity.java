@@ -14,7 +14,7 @@ import android.widget.Toast;
 import com.afwsamples.testdpc.common.AppSecurity;
 
 public class QuickAccessSettingsActivity extends Activity {
-  private EditText adminEmail, requestsUrl, requestsApiKey;
+  private EditText adminEmail, requestsUrl, requestsApiKey, updateManifestUrl;
   private CheckBox requests, androidAuto, vpn;
 
   @Override public void onCreate(Bundle state) {
@@ -61,6 +61,14 @@ public class QuickAccessSettingsActivity extends Activity {
     requestsApiKey.setHint("Paste the private key from Apps Script settings");
     requestsApiKey.setText(AppSecurity.getRequestsApiKey(this));
     root.addView(requestsApiKey, new LinearLayout.LayoutParams(-1, dp(52)));
+    TextView updateLabel = new TextView(this);
+    updateLabel.setText("Waze Device Updates manifest URL");
+    updateLabel.setPadding(0, dp(12), 0, dp(4)); root.addView(updateLabel);
+    updateManifestUrl = new EditText(this);
+    updateManifestUrl.setSingleLine(true);
+    updateManifestUrl.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+    updateManifestUrl.setText(AppSecurity.getUpdateManifestUrl(this));
+    root.addView(updateManifestUrl, new LinearLayout.LayoutParams(-1, dp(52)));
     androidAuto = new CheckBox(this);
     androidAuto.setText("Show Android Auto mode on the lock screen");
     androidAuto.setChecked(AppSecurity.shouldShowAndroidAuto(this));
@@ -80,6 +88,7 @@ public class QuickAccessSettingsActivity extends Activity {
       AppSecurity.setAdminEmail(this, adminEmail.getText().toString());
       AppSecurity.setRequestsServiceUrl(this, requestsUrl.getText().toString());
       AppSecurity.setRequestsApiKey(this, requestsApiKey.getText().toString());
+      AppSecurity.setUpdateManifestUrl(this, updateManifestUrl.getText().toString());
       AppSecurity.setShowAndroidAuto(this, androidAuto.isChecked());
       AppSecurity.setShowVpnEnforcement(this, vpn.isChecked());
       Toast.makeText(this, "Settings saved", Toast.LENGTH_SHORT).show();
