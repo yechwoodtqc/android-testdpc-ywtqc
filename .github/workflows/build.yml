@@ -32,6 +32,8 @@ jobs:
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - name: Set up Bazelisk
         uses: bazelbuild/setup-bazelisk@v3
+      - name: Validate Apps Script syntax
+        run: node --check < scripts/requests-approval/Code.gs
       - name: Build APK
         run: bazel build //:testdpc
       - name: Run JVM tests
