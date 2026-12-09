@@ -1,6 +1,10 @@
 package com.afwsamples.testdpc.policy;
 
 import android.app.Activity;
+import android.app.admin.DevicePolicyManager;
+import android.content.ComponentName;
+import android.os.Build;
+import android.os.AsyncTask;
 import android.app.AlertDialog;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
@@ -13,6 +17,17 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
+import android.widget.EditText;
+import android.text.InputType;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.Charset;
 import com.afwsamples.testdpc.common.AppSecurity;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -30,6 +45,9 @@ public class RequestsActivity extends Activity {
   private CheckBox requestVpn;
   private TextView appSummary, restrictionSummary;
   private float density;
+  private JSONObject pendingPayload;
+  private String pendingRequestId, pendingPayloadHash;
+  private boolean requestInProgress;
 
   @Override public void onCreate(Bundle state) {
     super.onCreate(state);
@@ -82,7 +100,9 @@ public class RequestsActivity extends Activity {
     }
 
     section(root,"VPN");
-    requestVpn=new CheckBox(this); requestVpn.setText("Request a VPN change"); root.addView(requestVpn);
+    requestVpn=new CheckBox(this); requestVpn.setText(Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
+        ? "Request a VPN change" : "VPN changes require Android 7.0 or later");
+    requestVpn.setEnabled(Build.VERSION.SDK_INT >= Build.VERSION_CODES.N); root.addView(requestVpn);
     vpnAction=spinner(root,new String[]{"Enable Always-on VPN","Disable Always-on VPN"});
 
     section(root,"How long should the changes last?");
@@ -140,7 +160,9 @@ public class RequestsActivity extends Activity {
     ApplicationInfo info=null;
     for(ApplicationInfo a:apps) if(pkg.equals(a.packageName)){info=a;break;}
     String label=info==null?pkg:String.valueOf(getPackageManager().getApplicationLabel(info));
-    String[] actions={"Unhide","Hide","Unsuspend","Suspend"};
+    String[] actions=Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
+        ? new String[]{"Unhide","Hide","Unsuspend","Suspend"}
+        : new String[]{"Unhide","Hide"};
     String existing=appActions.get(pkg);
     int selected=0;
     if(existing!=null) for(int i=0;i<actions.length;i++) if(actions[i].equals(existing)) selected=i;
@@ -164,6 +186,260 @@ public class RequestsActivity extends Activity {
       value.append(pkg).append(": ").append(appActions.get(pkg));
     }
     appSummary.setText(value.toString());
+  }
+
+
+  private void submitRequest() {
+    if (requestInProgress) return;
+    String endpoint = AppSecurity.getRequestsServiceUrl(this);
+    String apiKey = AppSecurity.getRequestsApiKey(this);
+    if (endpoint.length() == 0 || apiKey.length() < 32) {
+      new AlertDialog.Builder(this).setTitle("Requests not configured")
+          .setMessage("Open Quick access settings and enter the deployed Apps Script Web app URL and private API key. No request was sent.")
+          .setPositiveButton("OK", null).show();
+      return;
+    }
+    if (!endpoint.startsWith("https://script.google.com/") || !endpoint.endsWith("/exec")) {
+      new AlertDialog.Builder(this).setMessage("The approval URL must be the HTTPS Google Apps Script Web app URL ending in /exec.").setPositiveButton("OK", null).show();
+      return;
+    }
+    if (!"Until manually changed".equals(String.valueOf(duration.getSelectedItem()))) {
+      new AlertDialog.Builder(this).setTitle("Duration not available yet")
+          .setMessage("Timed automatic reversal is not implemented in this build. Choose 'Until manually changed' so the app does not promise a reset it cannot perform.")
+          .setPositiveButton("OK", null).show();
+      return;
+    }
+    try {
+      pendingPayload = buildPayload();
+      if (pendingPayload.getJSONArray("apps").length() == 0
+          && pendingPayload.getJSONArray("restrictions").length() == 0
+          && !pendingPayload.has("vpn")) {
+        new AlertDialog.Builder(this).setMessage("Choose at least one app action, restriction, or VPN change.").setPositiveButton("OK", null).show();
+        return;
+      }
+      JSONObject body = new JSONObject();
+      body.put("action", "submit");
+      body.put("apiKey", apiKey);
+      body.put("payload", pendingPayload);
+      requestInProgress = true;
+      postJson(endpoint, body, new NetworkCallback() {
+        @Override public void onResult(JSONObject result, String error) {
+          requestInProgress = false;
+          if (error != null || result == null || !result.optBoolean("ok")) {
+            String reason = error != null ? error : result == null ? "No response" : result.optString("error", "unknown_error");
+            new AlertDialog.Builder(RequestsActivity.this).setTitle("Request could not be sent")
+                .setMessage(reason).setPositiveButton("OK", null).show();
+            return;
+          }
+          pendingRequestId = result.optString("requestId", "");
+          pendingPayloadHash = result.optString("payloadHash", "");
+          if (pendingRequestId.length() == 0 || pendingPayloadHash.length() == 0) {
+            new AlertDialog.Builder(RequestsActivity.this).setMessage("The approval service returned an incomplete response.").setPositiveButton("OK", null).show();
+            return;
+          }
+          promptForCode();
+        }
+      });
+    } catch (Exception e) {
+      requestInProgress = false;
+      new AlertDialog.Builder(this).setMessage("Could not prepare request: " + e.getMessage()).setPositiveButton("OK", null).show();
+    }
+  }
+
+  private JSONObject buildPayload() throws Exception {
+    JSONObject payload = new JSONObject();
+    JSONArray appsJson = new JSONArray();
+    PackageManager pm = getPackageManager();
+    for (String pkg : selectedApps) {
+      String action = appActions.get(pkg);
+      if (action == null) continue;
+      JSONObject app = new JSONObject();
+      app.put("packageName", pkg);
+      try { app.put("label", String.valueOf(pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)))); }
+      catch (Exception e) { app.put("label", pkg); }
+      app.put("action", action);
+      appsJson.put(app);
+    }
+    JSONArray restrictions = new JSONArray();
+    for (Map.Entry<String,Boolean> entry : selectedRestrictions.entrySet()) {
+      JSONObject item = new JSONObject();
+      item.put("key", entry.getKey());
+      item.put("enabled", entry.getValue());
+      restrictions.put(item);
+    }
+    payload.put("apps", appsJson);
+    payload.put("restrictions", restrictions);
+    if (requestVpn.isChecked()) {
+      JSONObject vpn = new JSONObject();
+      vpn.put("action", String.valueOf(vpnAction.getSelectedItem()));
+      payload.put("vpn", vpn);
+    }
+    payload.put("duration", String.valueOf(duration.getSelectedItem()));
+    return payload;
+  }
+
+  private interface NetworkCallback { void onResult(JSONObject result, String error); }
+
+  private void postJson(String endpoint, JSONObject body, NetworkCallback callback) {
+    new AsyncTask<Void,Void,JSONObject>() {
+      String error;
+      @Override protected JSONObject doInBackground(Void... ignored) {
+        HttpURLConnection connection = null;
+        try {
+          connection = (HttpURLConnection) new URL(endpoint).openConnection();
+          connection.setRequestMethod("POST");
+          connection.setConnectTimeout(20000);
+          connection.setReadTimeout(20000);
+          connection.setDoOutput(true);
+          connection.setInstanceFollowRedirects(true);
+          connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+          byte[] bytes = body.toString().getBytes(Charset.forName("UTF-8"));
+          connection.setFixedLengthStreamingMode(bytes.length);
+          OutputStream out = connection.getOutputStream();
+          out.write(bytes); out.flush(); out.close();
+          int status = connection.getResponseCode();
+          InputStream input = status >= 200 && status < 400
+              ? connection.getInputStream() : connection.getErrorStream();
+          if (input == null) throw new IllegalStateException("HTTP " + status);
+          BufferedReader reader = new BufferedReader(new InputStreamReader(input, "UTF-8"));
+          StringBuilder response = new StringBuilder();
+          String line; while ((line = reader.readLine()) != null) response.append(line);
+          reader.close();
+          return new JSONObject(response.toString());
+        } catch (Exception e) {
+          error = e.getClass().getSimpleName() + ": " + e.getMessage();
+          return null;
+        } finally { if (connection != null) connection.disconnect(); }
+      }
+      @Override protected void onPostExecute(JSONObject result) { callback.onResult(result, error); }
+    }.executeOnExecutor(AsyncTask.THREAD_POOL_EXECUTOR);
+  }
+
+  private void promptForCode() {
+    EditText code = new EditText(this);
+    code.setSingleLine(true);
+    code.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+    code.setHint("8-digit administrator code");
+    new AlertDialog.Builder(this).setTitle("Administrator approval")
+        .setMessage("The request was emailed to the administrator. After they approve it, enter the 8-digit code they provide. It expires in 15 minutes.")
+        .setView(code).setPositiveButton("Verify", (dialog,which) -> verifyCode(code.getText().toString()))
+        .setNegativeButton("Later", null).show();
+  }
+
+  private void verifyCode(String code) {
+    if (code == null || !code.replaceAll("\\s","").matches("\\d{8}")) {
+      new AlertDialog.Builder(this).setMessage("Enter the 8-digit code.").setPositiveButton("OK", null).show();
+      return;
+    }
+    JSONObject body = new JSONObject();
+    try {
+      body.put("action", "verify");
+      body.put("apiKey", AppSecurity.getRequestsApiKey(this));
+      body.put("requestId", pendingRequestId);
+      body.put("payloadHash", pendingPayloadHash);
+      body.put("code", code);
+    } catch (Exception e) { return; }
+    requestInProgress = true;
+    postJson(AppSecurity.getRequestsServiceUrl(this), body, new NetworkCallback() {
+      @Override public void onResult(JSONObject result, String error) {
+        requestInProgress = false;
+        if (error != null || result == null || !result.optBoolean("ok")) {
+          String reason = error != null ? error : result == null ? "No response" : result.optString("error", "verification_failed");
+          new AlertDialog.Builder(RequestsActivity.this).setTitle("Code not accepted")
+              .setMessage(reason).setPositiveButton("Retry", (d,w)->promptForCode())
+              .setNegativeButton("Cancel", null).show();
+          return;
+        }
+        JSONObject approved = result.optJSONObject("approvedPayload");
+        if (approved == null || !approved.toString().equals(pendingPayload.toString())
+            || !pendingPayloadHash.equals(result.optString("payloadHash"))) {
+          new AlertDialog.Builder(RequestsActivity.this).setTitle("Request mismatch")
+              .setMessage("The server response did not match the exact request. No policy changes were made.")
+              .setPositiveButton("OK", null).show();
+          return;
+        }
+        applyApprovedPayload(approved);
+      }
+    });
+  }
+
+  private void applyApprovedPayload(JSONObject payload) {
+    DevicePolicyManager dpm = (DevicePolicyManager)getSystemService(DEVICE_POLICY_SERVICE);
+    if (dpm == null || !dpm.isDeviceOwnerApp(getPackageName())) {
+      showApplyResult("TestDPC is not the device owner. The request was approved, but no policy changes were applied.");
+      return;
+    }
+    ComponentName admin = new ComponentName(this, com.afwsamples.testdpc.DeviceAdminReceiver.class);
+    StringBuilder result = new StringBuilder();
+    JSONArray appsJson = payload.optJSONArray("apps");
+    if (appsJson != null) for (int i=0;i<appsJson.length();i++) {
+      JSONObject app = appsJson.optJSONObject(i); if (app == null) continue;
+      String pkg = app.optString("packageName", "");
+      String action = app.optString("action", "");
+      try {
+        if ("Hide".equals(action) || "Unhide".equals(action)) {
+          boolean ok = dpm.setApplicationHidden(admin, pkg, "Hide".equals(action));
+          if (!ok) result.append("Could not ").append(action.toLowerCase()).append(" ").append(pkg).append(". ");
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
+            && ("Suspend".equals(action) || "Unsuspend".equals(action))) {
+          String[] failed = dpm.setPackagesSuspended(admin, new String[]{pkg}, "Suspend".equals(action));
+          if (failed != null && failed.length > 0) result.append("Could not ").append(action.toLowerCase()).append(" ").append(pkg).append(". ");
+        } else {
+          result.append(action).append(" is not supported on this Android version for ").append(pkg).append(". ");
+        }
+      } catch (Exception e) { result.append("App ").append(pkg).append(": ").append(e.getMessage()).append(". "); }
+    }
+    JSONArray restrictions = payload.optJSONArray("restrictions");
+    if (restrictions != null) for (int i=0;i<restrictions.length();i++) {
+      JSONObject item = restrictions.optJSONObject(i); if (item == null) continue;
+      String key = item.optString("key", "");
+      if (!isRestrictionSupportedOnDevice(key)) {
+        result.append("Restriction ").append(key).append(" is not supported on Android ").append(Build.VERSION.SDK_INT).append(". ");
+        continue;
+      }
+      try {
+        if (item.optBoolean("enabled")) dpm.addUserRestriction(admin, key);
+        else dpm.clearUserRestriction(admin, key);
+      } catch (Exception e) { result.append("Restriction ").append(key).append(": ").append(e.getMessage()).append(". "); }
+    }
+    JSONObject vpn = payload.optJSONObject("vpn");
+    if (vpn != null) {
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+        result.append("Always-on VPN policy requires Android 7.0 or later. ");
+      } else {
+        try {
+          String currentVpn = dpm.getAlwaysOnVpnPackage(admin);
+          if (currentVpn == null || currentVpn.length() == 0) {
+            result.append("No VPN app is currently selected for Always-on VPN. ");
+          } else {
+            boolean enable = vpn.optString("action").startsWith("Enable");
+            dpm.setAlwaysOnVpnPackage(admin, currentVpn, enable);
+          }
+        } catch (Exception e) { result.append("VPN: ").append(e.getMessage()).append(". "); }
+      }
+    }
+    AppSecurity.markPolicyEdited(this);
+    showApplyResult(result.length()==0
+        ? "All approved, supported changes were applied."
+        : "The approval was valid. Some changes may not have been applied: " + result);
+  }
+
+  private boolean isRestrictionSupportedOnDevice(String key) {
+    if (UserRestriction.getRestriction(key) == null) return false;
+    String[][] later = {
+      UserRestriction.NYC_PLUS_RESTRICTIONS, UserRestriction.PROFILE_OWNER_NYC_PLUS_RESTRICTIONS,
+      UserRestriction.OC_PLUS_RESTRICTIONS, UserRestriction.PIC_PLUS_RESTRICTIONS,
+      UserRestriction.QT_PLUS_RESTRICTIONS, UserRestriction.SC_PLUS_RESTRICTIONS,
+      UserRestriction.TM_PLUS_RESTRICTIONS, UserRestriction.UDC_PLUS_RESTRICTIONS,
+      UserRestriction.VIC_PLUS_RESTRICTIONS, UserRestriction.VIC_PLUS_PARENT_RESTRICTIONS
+    };
+    for (String[] group : later) for (String candidate : group) if (key.equals(candidate)) return false;
+    return true;
+  }
+
+  private void showApplyResult(String message) {
+    new AlertDialog.Builder(this).setTitle("Approved request")
+        .setMessage(message).setPositiveButton("OK", null).show();
   }
 
   private void showNotConfigured() {
