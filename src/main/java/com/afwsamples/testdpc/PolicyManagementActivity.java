@@ -50,6 +50,7 @@ import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import com.afwsamples.testdpc.common.DumpableActivity;
 import com.afwsamples.testdpc.common.AppSecurity;
+import com.afwsamples.testdpc.common.DpadFocus;
 import com.afwsamples.testdpc.common.PolicyBundleManager;
 import com.afwsamples.testdpc.common.OnBackPressedHandler;
 import com.afwsamples.testdpc.policy.PolicyManagementFragment;
@@ -198,6 +199,7 @@ public class PolicyManagementActivity extends DumpableActivity
     setPassword.setText("Set password");
     setPassword.setAllCaps(false);
     setPassword.setTextSize(17);
+    DpadFocus.apply(setPassword);
     LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, 56 * dp);
     bp.topMargin = 28 * dp;
     root.addView(setPassword, bp);
@@ -207,6 +209,7 @@ public class PolicyManagementActivity extends DumpableActivity
     authenticator.setText("Set up authenticator");
     authenticator.setAllCaps(false);
     authenticator.setTextSize(16);
+    DpadFocus.apply(authenticator);
     LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-1, 52 * dp);
     ap.topMargin = 10 * dp;
     root.addView(authenticator, ap);
@@ -255,6 +258,7 @@ public class PolicyManagementActivity extends DumpableActivity
 
     Button unlock = new Button(this);
     unlock.setText("Unlock");
+    DpadFocus.apply(unlock);
     unlock.setAllCaps(false);
     LinearLayout.LayoutParams unlockParams = new LinearLayout.LayoutParams(-1,
         (int) (54 * getResources().getDisplayMetrics().density));
@@ -301,6 +305,7 @@ public class PolicyManagementActivity extends DumpableActivity
     input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
     input.setSingleLine(true);
     input.setHint("Enter password");
+    DpadFocus.apply(input);
     input.setTextColor(Color.WHITE);
     input.setHintTextColor(Color.GRAY);
     input.setTextSize(17);
@@ -313,6 +318,7 @@ public class PolicyManagementActivity extends DumpableActivity
     LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(-1, (int) (58 * getResources().getDisplayMetrics().density));
     ip.topMargin = (int) (28 * getResources().getDisplayMetrics().density);
     root.addView(input, ip);
+    input.requestFocus();
 
     Button unlock = new Button(this);
     unlock.setText("Unlock");
@@ -731,9 +737,11 @@ public class PolicyManagementActivity extends DumpableActivity
     EditText password = new EditText(this);
     password.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
     password.setHint("New password");
+    DpadFocus.apply(password);
     EditText confirm = new EditText(this);
     confirm.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
     confirm.setHint("Confirm password");
+    DpadFocus.apply(confirm);
     layout.addView(password);
     layout.addView(confirm);
     new AlertDialog.Builder(this)
