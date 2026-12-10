@@ -86,7 +86,7 @@ public class UpdatesActivity extends Activity {
             }
             return new JSONObject(new String(out.toByteArray(),"UTF-8"));
           } finally {
-            try { if(in!=null) in.close(); } catch(Exception ignored) {}
+            try { if(in!=null) in.close(); } catch(Exception closeError) {}
             if(c!=null) c.disconnect();
           }
         } catch(Exception e) { error=e.getClass().getSimpleName()+": "+e.getMessage(); return null; }
@@ -202,8 +202,8 @@ public class UpdatesActivity extends Activity {
           error=e.getClass().getSimpleName()+": "+e.getMessage();
           return null;
         } finally {
-          try { if(out!=null) out.close(); } catch(Exception ignored) {}
-          try { if(in!=null) in.close(); } catch(Exception ignored) {}
+          try { if(out!=null) out.close(); } catch(Exception closeError) {}
+          try { if(in!=null) in.close(); } catch(Exception closeError) {}
           if(c!=null) c.disconnect();
         }
       }
