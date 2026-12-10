@@ -215,7 +215,19 @@ public class PolicyManagementActivity extends DumpableActivity
     root.addView(authenticator, ap);
     authenticator.setOnClickListener(v -> showTotpSettings());
 
-    // No bypass: policy access stays unavailable until a password or authenticator is configured.
+    Button continueWithoutPassword = new Button(this);
+    continueWithoutPassword.setText("Continue without password");
+    continueWithoutPassword.setAllCaps(false);
+    continueWithoutPassword.setTextSize(16);
+    DpadFocus.apply(continueWithoutPassword);
+    LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, 52 * dp);
+    cp.topMargin = 10 * dp;
+    root.addView(continueWithoutPassword, cp);
+    continueWithoutPassword.setOnClickListener(v -> {
+      mUnlocked = true;
+      startMainContent();
+    });
+
     setContentView(root);
   }
 
@@ -266,7 +278,7 @@ public class PolicyManagementActivity extends DumpableActivity
     root.addView(unlock, unlockParams);
     unlock.setOnClickListener(v -> showModernPasswordPage());
 
-    // Do not expose policy-changing shortcuts before authentication.
+    addLockedOptions(root);
     setContentView(root);
   }
 
@@ -616,6 +628,7 @@ public class PolicyManagementActivity extends DumpableActivity
     Button androidAuto = new Button(this);
     androidAuto.setText("Android Auto mode");
     androidAuto.setAllCaps(false);
+    DpadFocus.apply(androidAuto);
     root.addView(androidAuto, new LinearLayout.LayoutParams(-1, 52 * dp));
     androidAuto.setOnClickListener(v -> applyAndroidAutoMode());
     }
@@ -623,6 +636,7 @@ public class PolicyManagementActivity extends DumpableActivity
     Button vpn = new Button(this);
     vpn.setText("Keep current Always-on VPN enforced");
     vpn.setAllCaps(false);
+    DpadFocus.apply(vpn);
     LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(-1, 52 * dp);
     vp.topMargin = 8 * dp;
     root.addView(vpn, vp);
@@ -632,6 +646,7 @@ public class PolicyManagementActivity extends DumpableActivity
       Button requests = new Button(this);
       requests.setText("Requests");
       requests.setAllCaps(false);
+      DpadFocus.apply(requests);
       LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, 52 * dp);
       rp.topMargin = 8 * dp;
       root.addView(requests, rp);
@@ -641,6 +656,7 @@ public class PolicyManagementActivity extends DumpableActivity
     Button updates = new Button(this);
     updates.setText("Updates");
     updates.setAllCaps(false);
+    DpadFocus.apply(updates);
     LinearLayout.LayoutParams up = new LinearLayout.LayoutParams(-1, 52 * dp);
     up.topMargin = 8 * dp;
     root.addView(updates, up);
