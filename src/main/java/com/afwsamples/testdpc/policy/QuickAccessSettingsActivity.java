@@ -13,7 +13,6 @@ import android.widget.TextView;
 import android.widget.Toast;
 import com.afwsamples.testdpc.common.AppSecurity;
 import com.afwsamples.testdpc.common.DpadFocus;
-import android.net.Uri;
 
 public class QuickAccessSettingsActivity extends Activity {
   private EditText adminEmail, requestsUrl, requestsApiKey, updateManifestUrl;
@@ -102,7 +101,7 @@ public class QuickAccessSettingsActivity extends Activity {
         if (!email.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
             || !"https".equalsIgnoreCase(uri.getScheme())
             || !"script.google.com".equalsIgnoreCase(uri.getHost())
-            || !uri.getPath().endsWith("/exec") || key.length() < 32) {
+            || uri.getPath() == null || !uri.getPath().endsWith("/exec") || key.length() < 32) {
           Toast.makeText(this,
               "Enter a valid admin email, deployed HTTPS Apps Script /exec URL, and API key (32+ characters).",
               Toast.LENGTH_LONG).show();
