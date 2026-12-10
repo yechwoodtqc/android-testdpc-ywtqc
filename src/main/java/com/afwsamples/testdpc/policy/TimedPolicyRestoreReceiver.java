@@ -121,6 +121,22 @@ public class TimedPolicyRestoreReceiver extends BroadcastReceiver {
       } else {
         dpm.setAlwaysOnVpnPackage(admin, previous, false);
       }
+      String remembered = snapshot.isNull("vpnEnforcementPackage")
+          ? null : snapshot.optString("vpnEnforcementPackage", null);
+      if (remembered != null) {
+        try { context.getPackageManager().getApplicationInfo(remembered, 0); }
+        catch (android.content.pm.PackageManager.NameNotFoundException removed) { remembered = null; }
+      }
+      com.afwsamples.testdpc.common.AppSecurity.setEnforcedVpnPackage(context, remembered);
+      boolean enforce = snapshot.optBoolean("vpnEnforcement", false)
+          && remembered != null && previous != null && remembered.equals(previous);
+      if (enforce) {
+        com.afwsamples.testdpc.common.AppSecurity.setVpnEnforcement(context, remembered);
+        com.afwsamples.testdpc.VpnEnforcementService.enable(context);
+      } else {
+        com.afwsamples.testdpc.common.AppSecurity.disableVpnEnforcement(context);
+        com.afwsamples.testdpc.VpnEnforcementService.disable(context);
+      }
     }
     com.afwsamples.testdpc.common.AppSecurity.markPolicyEdited(context);
   }

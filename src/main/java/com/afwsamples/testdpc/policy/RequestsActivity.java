@@ -284,7 +284,14 @@ public class RequestsActivity extends Activity {
     payload.put("restrictions", restrictions);
     if (requestVpn.isChecked()) {
       JSONObject vpn = new JSONObject();
-      vpn.put("action", String.valueOf(vpnAction.getSelectedItem()));
+      String action = String.valueOf(vpnAction.getSelectedItem());
+      vpn.put("action", action);
+      if ("Enable Always-on VPN".equals(action)) {
+        String selectedPackage = AppSecurity.getEnforcedVpnPackage(this);
+        if (selectedPackage == null || selectedPackage.length() == 0)
+          throw new IllegalStateException("Select a VPN app in the full policy editor before requesting Enable Always-on VPN.");
+        vpn.put("packageName", selectedPackage);
+      }
       payload.put("vpn", vpn);
     }
     payload.put("duration", String.valueOf(duration.getSelectedItem()));
@@ -418,6 +425,12 @@ public class RequestsActivity extends Activity {
     }
     ComponentName admin = new ComponentName(this, com.afwsamples.testdpc.DeviceAdminReceiver.class);
     long durationMs = durationMillis(payload.optString("duration", "Until manually changed"));
+    if (payload.has("vpn") && durationMs > 0L
+        && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
+        && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+      showApplyResult("Timed VPN changes require Android 10 or later so the previous lockdown state can be restored exactly. Choose Until manually changed instead.");
+      return;
+    }
     if (durationMs < 0L) {
       showApplyResult("The approved duration is unsupported. No changes were applied.");
       return;
@@ -473,12 +486,22 @@ public class RequestsActivity extends Activity {
         result.append("Always-on VPN policy requires Android 7.0 or later. ");
       } else {
         try {
-          String currentVpn = dpm.getAlwaysOnVpnPackage(admin);
-          if (currentVpn == null || currentVpn.length() == 0) {
-            result.append("No VPN app is currently selected for Always-on VPN. ");
+          String action = vpn.optString("action", "");
+          if ("Enable Always-on VPN".equals(action)) {
+            String packageName = vpn.optString("packageName", "");
+            if (packageName.length() == 0) {
+              result.append("No VPN app was included in the approved request. ");
+            } else {
+              dpm.setAlwaysOnVpnPackage(admin, packageName, true);
+              AppSecurity.setVpnEnforcement(this, packageName);
+              com.afwsamples.testdpc.VpnEnforcementService.enable(this);
+            }
+          } else if ("Disable Always-on VPN".equals(action)) {
+            dpm.setAlwaysOnVpnPackage(admin, null, false);
+            AppSecurity.disableVpnEnforcement(this);
+            com.afwsamples.testdpc.VpnEnforcementService.disable(this);
           } else {
-            boolean enable = vpn.optString("action").startsWith("Enable");
-            dpm.setAlwaysOnVpnPackage(admin, currentVpn, enable);
+            result.append("Unsupported VPN action. ");
           }
         } catch (Exception e) { result.append("VPN: ").append(e.getMessage()).append(". "); }
       }
@@ -540,6 +563,9 @@ public class RequestsActivity extends Activity {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && payload.has("vpn")) {
       String previous = dpm.getAlwaysOnVpnPackage(admin);
       snapshot.put("vpnPackage", previous == null ? JSONObject.NULL : previous);
+      snapshot.put("vpnEnforcement", AppSecurity.isVpnEnforcementEnabled(this));
+      String remembered = AppSecurity.getEnforcedVpnPackage(this);
+      snapshot.put("vpnEnforcementPackage", remembered == null ? JSONObject.NULL : remembered);
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         snapshot.put("vpnLockdown", dpm.isAlwaysOnVpnLockdownEnabled(admin));
         JSONArray whitelist = new JSONArray();

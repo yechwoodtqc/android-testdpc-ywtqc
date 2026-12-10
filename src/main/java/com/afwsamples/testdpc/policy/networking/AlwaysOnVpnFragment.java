@@ -36,6 +36,7 @@ import android.widget.Toast;
 import com.afwsamples.testdpc.DeviceAdminReceiver;
 import com.afwsamples.testdpc.R;
 import com.afwsamples.testdpc.common.SelectAppFragment;
+import com.afwsamples.testdpc.common.AppSecurity;
 import com.afwsamples.testdpc.common.Util;
 import com.google.common.base.Joiner;
 import java.util.ArrayList;
@@ -134,6 +135,13 @@ public class AlwaysOnVpnFragment extends SelectAppFragment {
         setAlwaysOnVpnPackageQPlus(pkg);
       } else {
         mDpm.setAlwaysOnVpnPackage(mWho, pkg, /* lockdownEnabled */ true);
+      }
+      AppSecurity.setEnforcedVpnPackage(getActivity(), pkg);
+      if (pkg == null) {
+        AppSecurity.disableVpnEnforcement(getActivity());
+        com.afwsamples.testdpc.VpnEnforcementService.disable(getActivity());
+      } else if (AppSecurity.isVpnEnforcementEnabled(getActivity())) {
+        com.afwsamples.testdpc.VpnEnforcementService.enable(getActivity());
       }
     } catch (PackageManager.NameNotFoundException e) {
       final String text = "Package not found: " + e.getMessage();

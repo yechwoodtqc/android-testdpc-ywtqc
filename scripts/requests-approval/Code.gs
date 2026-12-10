@@ -81,6 +81,10 @@ function submit_(input, props) {
           String(payload.vpn.action || "")) < 0)) {
     return json_({ok:false,error:"invalid_vpn_action"});
   }
+  if (payload.vpn && payload.vpn.action === "Enable Always-on VPN"
+      && !/^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+$/.test(String(payload.vpn.packageName || ""))) {
+    return json_({ok:false,error:"invalid_vpn_package"});
+  }
 
   var now = Date.now();
   var lock = LockService.getScriptLock();
@@ -263,7 +267,8 @@ function summarize_(payload) {
   payload.restrictions.forEach(function(r) {
     out.push("Restriction " + String(r.key || "") + ": " + (r.enabled ? "ON (block)" : "OFF (allow)"));
   });
-  if (payload.vpn) out.push("VPN: " + String(payload.vpn.action || ""));
+  if (payload.vpn) out.push("VPN: " + String(payload.vpn.action || "")
+    + (payload.vpn.packageName ? " (" + String(payload.vpn.packageName) + ")" : ""));
   out.push("Duration: " + String(payload.duration || "Until manually changed"));
   return out.join("\n") || "No changes specified.";
 }

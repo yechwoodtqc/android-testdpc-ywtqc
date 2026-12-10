@@ -161,10 +161,17 @@ public final class AppSecurity {
     return true;
   }
 
+  public static void setEnforcedVpnPackage(Context context, String packageName) {
+    SharedPreferences.Editor editor = prefs(context).edit();
+    if (TextUtils.isEmpty(packageName)) editor.remove(KEY_VPN_PACKAGE);
+    else editor.putString(KEY_VPN_PACKAGE, packageName);
+    editor.apply();
+  }
+
   public static void setVpnEnforcement(Context context, String packageName) {
     if (TextUtils.isEmpty(packageName)) return;
-    prefs(context).edit().putString(KEY_VPN_PACKAGE, packageName)
-        .putBoolean(KEY_VPN_ENFORCEMENT, true).apply();
+    setEnforcedVpnPackage(context, packageName);
+    prefs(context).edit().putBoolean(KEY_VPN_ENFORCEMENT, true).apply();
   }
 
   public static void disableVpnEnforcement(Context context) {
