@@ -58,15 +58,19 @@ public class TimedPolicyRestoreReceiver extends BroadcastReceiver {
       restore(context, snapshot);
       com.afwsamples.testdpc.common.AppSecurity.setTimedRestore(context, null);
     } catch (Exception e) {
-      android.util.Log.e("TimedPolicyRestore", "Unable to restore timed policy", e);
-      // Keep the record so a later boot or retry can attempt restoration again.
+      android.util.Log.e("TimedPolicyRestore", "Unable to restore timed policy; retrying", e);
+      try { schedule(context, System.currentTimeMillis() + 15L * 60L * 1000L); }
+      catch (Exception retryError) {
+        android.util.Log.e("TimedPolicyRestore", "Unable to schedule restoration retry", retryError);
+      }
     }
   }
 
   private void restore(Context context, JSONObject snapshot) throws Exception {
     DevicePolicyManager dpm =
         (DevicePolicyManager) context.getSystemService(Context.DEVICE_POLICY_SERVICE);
-    if (dpm == null || !dpm.isDeviceOwnerApp(context.getPackageName())) return;
+    if (dpm == null || !dpm.isDeviceOwnerApp(context.getPackageName()))
+      throw new IllegalStateException("TestDPC is not currently the device owner; restore record retained");
     ComponentName admin = new ComponentName(context,
         com.afwsamples.testdpc.DeviceAdminReceiver.class);
 
@@ -76,11 +80,14 @@ public class TimedPolicyRestoreReceiver extends BroadcastReceiver {
       if (app == null) continue;
       String pkg = app.optString("packageName", "");
       if (pkg.length() == 0) continue;
-      try { dpm.setApplicationHidden(admin, pkg, app.optBoolean("hidden")); }
-      catch (Exception e) { android.util.Log.w("TimedPolicyRestore", "Could not restore hidden state for " + pkg, e); }
+      try { context.getPackageManager().getApplicationInfo(pkg, 0); }
+      catch (android.content.pm.PackageManager.NameNotFoundException removed) { continue; }
+      boolean hiddenRestored = dpm.setApplicationHidden(admin, pkg, app.optBoolean("hidden"));
+      if (!hiddenRestored) throw new IllegalStateException("Could not restore hidden state for " + pkg);
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && app.has("suspended")) {
-        try { dpm.setPackagesSuspended(admin, new String[]{pkg}, app.optBoolean("suspended")); }
-        catch (Exception e) { android.util.Log.w("TimedPolicyRestore", "Could not restore suspended state for " + pkg, e); }
+        String[] failed = dpm.setPackagesSuspended(admin, new String[]{pkg}, app.optBoolean("suspended"));
+        if (failed != null && failed.length > 0)
+          throw new IllegalStateException("Could not restore suspended state for " + pkg);
       }
     }
 
@@ -96,10 +103,20 @@ public class TimedPolicyRestoreReceiver extends BroadcastReceiver {
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && snapshot.has("vpnPackage")) {
       String previous = snapshot.isNull("vpnPackage") ? null : snapshot.optString("vpnPackage", null);
-      try {
+      if (previous != null) {
+        try { context.getPackageManager().getApplicationInfo(previous, 0); }
+        catch (android.content.pm.PackageManager.NameNotFoundException removed) { previous = null; }
+      }
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && previous != null) {
+        java.util.HashSet<String> whitelist = new java.util.HashSet<>();
+        JSONArray allowed = snapshot.optJSONArray("vpnLockdownWhitelist");
+        if (allowed != null) for (int i = 0; i < allowed.length(); i++) {
+          String value = allowed.optString(i, "");
+          if (value.length() > 0) whitelist.add(value);
+        }
+        dpm.setAlwaysOnVpnPackage(admin, previous, snapshot.optBoolean("vpnLockdown", false), whitelist);
+      } else {
         dpm.setAlwaysOnVpnPackage(admin, previous, false);
-      } catch (Exception e) {
-        android.util.Log.w("TimedPolicyRestore", "Could not restore Always-on VPN state", e);
       }
     }
     com.afwsamples.testdpc.common.AppSecurity.markPolicyEdited(context);

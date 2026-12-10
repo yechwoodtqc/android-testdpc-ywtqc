@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "apps": [
+    {
+      "packageName": "com.example.installedapp",
+      "name": "Example app",
+      "versionCode": 2,
+      "apk": "apps/example-app-2.apk",
+      "sha256": "REPLACE_WITH_64_CHARACTER_SHA256_HEX"
+    }
+  ]
+}

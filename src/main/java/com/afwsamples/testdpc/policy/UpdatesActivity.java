@@ -68,9 +68,19 @@ public class UpdatesActivity extends Activity {
         try {
           HttpURLConnection c=(HttpURLConnection)new URL(baseUrl).openConnection();
           c.setConnectTimeout(15000); c.setReadTimeout(20000); c.setInstanceFollowRedirects(true);
+          int response=c.getResponseCode();
+          if(response!=200) throw new IllegalStateException("HTTP "+response);
+          if(!"https".equalsIgnoreCase(c.getURL().getProtocol()))
+            throw new SecurityException("Manifest redirects must remain HTTPS");
+          if(c.getContentLength()>1024*1024)
+            throw new IllegalStateException("Manifest exceeds the 1 MB limit");
           InputStream in=c.getInputStream();
           java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
-          byte[] buf=new byte[4096]; int n; while((n=in.read(buf))!=-1) out.write(buf,0,n);
+          byte[] buf=new byte[4096]; int n;
+          while((n=in.read(buf))!=-1) {
+            if(out.size()+n>1024*1024) throw new IllegalStateException("Manifest exceeds the 1 MB limit");
+            out.write(buf,0,n);
+          }
           in.close(); c.disconnect();
           return new JSONObject(new String(out.toByteArray(),"UTF-8"));
         } catch(Exception e) { error=e.getClass().getSimpleName()+": "+e.getMessage(); return null; }
@@ -99,7 +109,7 @@ public class UpdatesActivity extends Activity {
     try { installed=getPackageManager().getPackageInfo(pkg,0).versionCode; }
     catch(PackageManager.NameNotFoundException missing) {
       TextView notInstalled=new TextView(this);
-      notInstalled.setText(name+"\\nNot installed — this feed only updates apps already on this device.");
+      notInstalled.setText(name+"\nNot installed — this feed only updates apps already on this device.");
       notInstalled.setPadding(0,dp(12),0,dp(8)); root.addView(notInstalled);
       return;
     }
@@ -120,45 +130,69 @@ public class UpdatesActivity extends Activity {
     new AsyncTask<Void,Void,File>() {
       String error;
       @Override protected File doInBackground(Void... ignored) {
+        HttpURLConnection c=null;
+        InputStream in=null;
+        FileOutputStream out=null;
+        File file=null;
         try {
           String key=item.optString("apk","");
+          String expectedHash=item.optString("sha256","");
+          String packageName=item.optString("packageName","");
           if(key.length()==0 || key.startsWith("/") || key.contains("..")
-              || !key.matches("[A-Za-z0-9._/-]+")) throw new IllegalArgumentException("Invalid APK object key");
+              || !key.matches("[A-Za-z0-9._/-]+"))
+            throw new IllegalArgumentException("Invalid APK object key");
+          if(!expectedHash.matches("[A-Fa-f0-9]{64}"))
+            throw new IllegalArgumentException("Manifest SHA-256 must be 64 hexadecimal characters");
+          if(!packageName.matches("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+"))
+            throw new IllegalArgumentException("Invalid package name in manifest");
           String url=baseUrl.substring(0,baseUrl.lastIndexOf('/')+1)+key;
-          HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();
+          c=(HttpURLConnection)new URL(url).openConnection();
           c.setConnectTimeout(20000); c.setReadTimeout(60000); c.setInstanceFollowRedirects(true);
-          if(c.getResponseCode()!=200) throw new IllegalStateException("HTTP "+c.getResponseCode());
+          int response=c.getResponseCode();
+          if(response!=200) throw new IllegalStateException("HTTP "+response);
+          if(!"https".equalsIgnoreCase(c.getURL().getProtocol()))
+            throw new SecurityException("APK redirects must remain HTTPS");
+          final long maxApkBytes=200L*1024L*1024L;
+          if(c.getContentLength()>maxApkBytes)
+            throw new IllegalStateException("APK exceeds the 200 MB download limit");
           File dir=new File(getFilesDir(),"verified-updates");
           if(!dir.exists() && !dir.mkdirs()) throw new IllegalStateException("Cannot create update cache");
-          File file=new File(dir,item.optString("packageName").replaceAll("[^A-Za-z0-9._-]","_")+".apk");
-          InputStream in=c.getInputStream(); FileOutputStream out=new FileOutputStream(file);
+          file=new File(dir,packageName.replaceAll("[^A-Za-z0-9._-]","_")+".apk");
+          in=c.getInputStream(); out=new FileOutputStream(file);
           MessageDigest digest=MessageDigest.getInstance("SHA-256");
-          byte[] buf=new byte[8192]; int n;
-          while((n=in.read(buf))!=-1){out.write(buf,0,n);digest.update(buf,0,n);}
-          out.flush();out.close();in.close();c.disconnect();
-          if(!hex(digest.digest()).equalsIgnoreCase(item.optString("sha256",""))) {
-            file.delete(); throw new SecurityException("APK SHA-256 does not match the manifest");
+          byte[] buf=new byte[8192]; int n; long total=0;
+          while((n=in.read(buf))!=-1) {
+            total+=n;
+            if(total>maxApkBytes) throw new IllegalStateException("APK exceeds the 200 MB download limit");
+            out.write(buf,0,n); digest.update(buf,0,n);
           }
-          String packageName=item.optString("packageName","");
+          out.flush(); out.close(); out=null; in.close(); in=null; c.disconnect(); c=null;
+          if(!hex(digest.digest()).equalsIgnoreCase(expectedHash))
+            throw new SecurityException("APK SHA-256 does not match the manifest");
           PackageInfo installedInfo;
           try {
             installedInfo=getPackageManager().getPackageInfo(packageName,PackageManager.GET_SIGNATURES);
           } catch(PackageManager.NameNotFoundException missing) {
-            file.delete(); throw new SecurityException("Updates are only allowed for apps already installed");
+            throw new SecurityException("Updates are only allowed for apps already installed");
           }
           PackageInfo archive=getPackageManager().getPackageArchiveInfo(file.getAbsolutePath(),PackageManager.GET_SIGNATURES);
-          if(archive==null || !packageName.equals(archive.packageName)) {
-            file.delete(); throw new SecurityException("APK package name does not match the manifest");
-          }
-          if(archive.versionCode <= installedInfo.versionCode
-              || archive.versionCode != item.optLong("versionCode")) {
-            file.delete(); throw new SecurityException("APK version must exactly match the manifest and be newer than the installed version");
-          }
-          if(!sameSigningCertificates(archive.signatures,installedInfo.signatures)) {
-            file.delete(); throw new SecurityException("APK signing certificate does not match the currently installed app");
-          }
+          if(archive==null || !packageName.equals(archive.packageName))
+            throw new SecurityException("APK package name does not match the manifest");
+          if(archive.versionCode<=installedInfo.versionCode
+              || archive.versionCode!=item.optLong("versionCode"))
+            throw new SecurityException("APK version must exactly match the manifest and be newer than the installed version");
+          if(!sameSigningCertificates(archive.signatures,installedInfo.signatures))
+            throw new SecurityException("APK signing certificate does not match the currently installed app");
           return file;
-        } catch(Exception e){error=e.getClass().getSimpleName()+": "+e.getMessage();return null;}
+        } catch(Exception e) {
+          if(file!=null) file.delete();
+          error=e.getClass().getSimpleName()+": "+e.getMessage();
+          return null;
+        } finally {
+          try { if(out!=null) out.close(); } catch(Exception ignored) {}
+          try { if(in!=null) in.close(); } catch(Exception ignored) {}
+          if(c!=null) c.disconnect();
+        }
       }
       @Override protected void onPostExecute(File file) {
         if(file==null){status.setText("Download rejected: "+error);return;}

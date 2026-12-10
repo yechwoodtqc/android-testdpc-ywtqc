@@ -307,7 +307,6 @@ public class RequestsActivity extends Activity {
           connection.setInstanceFollowRedirects(true);
           connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
           byte[] bytes = body.toString().getBytes(Charset.forName("UTF-8"));
-          connection.setFixedLengthStreamingMode(bytes.length);
           OutputStream out = connection.getOutputStream();
           out.write(bytes); out.flush(); out.close();
           int status = connection.getResponseCode();
@@ -316,7 +315,12 @@ public class RequestsActivity extends Activity {
           if (input == null) throw new IllegalStateException("HTTP " + status);
           BufferedReader reader = new BufferedReader(new InputStreamReader(input, "UTF-8"));
           StringBuilder response = new StringBuilder();
-          String line; while ((line = reader.readLine()) != null) response.append(line);
+          String line;
+          while ((line = reader.readLine()) != null) {
+            response.append(line);
+            if (response.length() > 32768)
+              throw new IllegalStateException("Approval service response is too large");
+          }
           reader.close();
           return new JSONObject(response.toString());
         } catch (Exception e) {
@@ -536,6 +540,13 @@ public class RequestsActivity extends Activity {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && payload.has("vpn")) {
       String previous = dpm.getAlwaysOnVpnPackage(admin);
       snapshot.put("vpnPackage", previous == null ? JSONObject.NULL : previous);
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        snapshot.put("vpnLockdown", dpm.isAlwaysOnVpnLockdownEnabled(admin));
+        JSONArray whitelist = new JSONArray();
+        java.util.Set<String> allowed = dpm.getAlwaysOnVpnLockdownWhitelist(admin);
+        if (allowed != null) for (String packageName : allowed) whitelist.put(packageName);
+        snapshot.put("vpnLockdownWhitelist", whitelist);
+      }
     }
     return snapshot;
   }

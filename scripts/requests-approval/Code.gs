@@ -9,6 +9,8 @@ var CODE_TTL_MS = 15 * 60 * 1000;
 var MAX_ATTEMPTS = 5;
 var MAX_BODY_LENGTH = 12000;
 var MAX_PAYLOAD_LENGTH = 6500;
+var MAX_ACTIVE_REQUESTS = 35;
+var TERMINAL_RETENTION_MS = 60 * 60 * 1000;
 
 function doPost(e) {
   try {
@@ -48,8 +50,36 @@ function submit_(input, props) {
   if (allowedDurations.indexOf(String(payload.duration || "")) < 0) {
     return json_({ok:false,error:"unsupported_duration"});
   }
-  if (!Array.isArray(payload.apps) || !Array.isArray(payload.restrictions)) {
+  if (!Array.isArray(payload.apps) || !Array.isArray(payload.restrictions)
+      || payload.apps.length > 30 || payload.restrictions.length > 50) {
     return json_({ok:false,error:"invalid_payload"});
+  }
+  var seenApps = {};
+  for (var ai = 0; ai < payload.apps.length; ai++) {
+    var app = payload.apps[ai] || {};
+    var pkg = String(app.packageName || "");
+    if (!/^[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+$/.test(pkg)
+        || pkg === "com.afwsamples.testdpc"
+        || ["Hide","Unhide","Suspend","Unsuspend"].indexOf(String(app.action || "")) < 0
+        || String(app.label || "").length > 120 || seenApps[pkg]) {
+      return json_({ok:false,error:"invalid_app_action"});
+    }
+    seenApps[pkg] = true;
+  }
+  var seenRestrictions = {};
+  for (var ri = 0; ri < payload.restrictions.length; ri++) {
+    var restriction = payload.restrictions[ri] || {};
+    var restrictionKey = String(restriction.key || "");
+    if (!/^[a-z0-9_]{1,128}$/.test(restrictionKey)
+        || typeof restriction.enabled !== "boolean" || seenRestrictions[restrictionKey]) {
+      return json_({ok:false,error:"invalid_restriction"});
+    }
+    seenRestrictions[restrictionKey] = true;
+  }
+  if (payload.vpn && (typeof payload.vpn !== "object" || Array.isArray(payload.vpn)
+      || ["Enable Always-on VPN","Disable Always-on VPN"].indexOf(
+          String(payload.vpn.action || "")) < 0)) {
+    return json_({ok:false,error:"invalid_vpn_action"});
   }
 
   var now = Date.now();
@@ -57,6 +87,18 @@ function submit_(input, props) {
   lock.waitLock(10000);
   try {
     prune_();
+    var existing = props.getProperties();
+    var activeRequests = 0;
+    Object.keys(existing).forEach(function(key) {
+      if (key.indexOf(STORE_PREFIX) !== 0) return;
+      try {
+        var item = JSON.parse(existing[key]);
+        if ((item.status === "pending" && now <= Number(item.expiresAt || 0))
+            || (item.status === "approved" && now <= Number(item.codeExpiresAt || 0))) activeRequests++;
+      } catch (ignored) {}
+    });
+    if (activeRequests >= MAX_ACTIVE_REQUESTS)
+      return json_({ok:false,error:"approval_queue_full"});
     var count = Number(props.getProperty("SUBMITS_LAST_HOUR") || 0);
     var windowStart = Number(props.getProperty("SUBMITS_WINDOW_START") || 0);
     if (now - windowStart > 60 * 60 * 1000) { windowStart = now; count = 0; }
@@ -91,7 +133,7 @@ function submit_(input, props) {
           + "<p>Expires in 24 hours. Approval creates a one-time code for the user.</p>"
       });
     } catch (mailError) {
-      record.status = "mail_failed"; record.adminToken = ""; save_(record);
+      record.status = "mail_failed"; record.adminToken = ""; record.terminalAt = Date.now(); save_(record);
       return json_({ok:false,error:"email_delivery_failed"});
     }
     return json_({ok:true,requestId:id,payloadHash:hash,status:"pending"});
@@ -108,7 +150,7 @@ function verify_(input, props) {
     var record = load_(id);
     if (!record || record.status !== "approved") return json_({ok:false,error:"not_approved"});
     if (Date.now() > record.codeExpiresAt) {
-      record.status = "expired"; save_(record);
+      record.status = "expired"; record.terminalAt = Date.now(); save_(record);
       return json_({ok:false,error:"code_expired"});
     }
     if (record.attempts >= MAX_ATTEMPTS) return json_({ok:false,error:"too_many_attempts"});
@@ -120,12 +162,15 @@ function verify_(input, props) {
     var expected = hmac_(supplied + ":" + id, String(props.getProperty("API_KEY") || ""));
     if (!/^\d{8}$/.test(supplied) || !constantTimeEquals_(expected, record.codeHash)) {
       record.attempts++;
-      if (record.attempts >= MAX_ATTEMPTS) record.status = "locked";
+      if (record.attempts >= MAX_ATTEMPTS) {
+        record.status = "locked"; record.terminalAt = Date.now();
+      }
       save_(record);
       return json_({ok:false,error:"invalid_code",attemptsRemaining:Math.max(0,MAX_ATTEMPTS-record.attempts)});
     }
     record.status = "consumed";
     record.consumedAt = Date.now();
+    record.terminalAt = record.consumedAt;
     record.adminToken = "";
     record.codeHash = "";
     save_(record);
@@ -165,11 +210,11 @@ function confirmDecision_(p) {
       return HtmlService.createHtmlOutput("This request is invalid, expired, or already processed.");
     }
     if (Date.now() > record.expiresAt) {
-      record.status = "expired"; save_(record);
+      record.status = "expired"; record.terminalAt = Date.now(); save_(record);
       return HtmlService.createHtmlOutput("This request has expired.");
     }
     if (p.decision === "reject") {
-      record.status = "rejected"; record.adminToken = ""; save_(record);
+      record.status = "rejected"; record.adminToken = ""; record.terminalAt = Date.now(); save_(record);
       MailApp.sendEmail(String(PropertiesService.getScriptProperties().getProperty("ADMIN_EMAIL")),
         "TestDPC request rejected", "Request " + record.id + " was rejected. No changes were applied.");
       return HtmlService.createHtmlOutput("Request rejected. No changes were applied.");
@@ -184,12 +229,21 @@ function confirmDecision_(p) {
     record.attempts = 0;
     record.adminToken = "";
     save_(record);
-    MailApp.sendEmail({
-      to:String(PropertiesService.getScriptProperties().getProperty("ADMIN_EMAIL")),
-      subject:"TestDPC verification code for request " + record.id.substring(0,8),
-      body:"The request was approved. Give this 8-digit code to the user who submitted it:\n\n"
-        + code + "\n\nThe code expires in 15 minutes, works once, and is tied to the exact request."
-    });
+    try {
+      MailApp.sendEmail({
+        to:String(PropertiesService.getScriptProperties().getProperty("ADMIN_EMAIL")),
+        subject:"TestDPC verification code for request " + record.id.substring(0,8),
+        body:"The request was approved. Give this 8-digit code to the user who submitted it:\\n\\n"
+          + code + "\\n\\nThe code expires in 15 minutes, works once, and is tied to the exact request."
+      });
+    } catch (mailError) {
+      record.status = "code_delivery_failed";
+      record.codeHash = "";
+      record.codeExpiresAt = 0;
+      record.terminalAt = Date.now();
+      save_(record);
+      return HtmlService.createHtmlOutput("The approval was recorded, but code delivery failed. The request has been invalidated; submit a new request after email delivery is restored.");
+    }
     return HtmlService.createHtmlOutput("Approved. A one-time verification code was emailed to the administrator. Give that code to the requesting user.");
   } finally {
     lock.releaseLock();
@@ -229,7 +283,13 @@ function prune_() {
     if (k.indexOf(STORE_PREFIX) !== 0) return;
     try {
       var r = JSON.parse(all[k]);
-      if (now > Number(r.expiresAt || 0) + 24 * 60 * 60 * 1000) props.deleteProperty(k);
+      var status = String(r.status || "");
+      var terminalAt = Number(r.terminalAt || 0);
+      var pendingExpired = status === "pending" && now > Number(r.expiresAt || 0);
+      var codeExpired = status === "approved" && now > Number(r.codeExpiresAt || 0);
+      var terminalOld = terminalAt > 0 && now - terminalAt > TERMINAL_RETENTION_MS;
+      var legacyOld = !terminalAt && now > Number(r.expiresAt || 0) + 24 * 60 * 60 * 1000;
+      if (pendingExpired || codeExpired || terminalOld || legacyOld) props.deleteProperty(k);
     } catch (e) { props.deleteProperty(k); }
   });
 }
