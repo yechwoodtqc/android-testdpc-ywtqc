@@ -47,17 +47,13 @@ public class TimedPolicyRestoreReceiver extends BroadcastReceiver {
     try {
       JSONObject snapshot = new JSONObject(saved);
       long expiresAt = snapshot.optLong("expiresAt", 0L);
-      if (Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction()) && System.currentTimeMillis() < expiresAt) {
-        schedule(context, expiresAt);
-        return;
-      }
+      if (expiresAt <= 0L) throw new IllegalStateException("Timed restore record has no expiry");
       if (System.currentTimeMillis() < expiresAt) {
         schedule(context, expiresAt);
         return;
       }
-      restore(context, snapshot);
-      if (!com.afwsamples.testdpc.common.AppSecurity.setTimedRestore(context, null))
-        throw new IllegalStateException("Could not clear the restored policy snapshot");
+      if (!restoreNow(context))
+        throw new IllegalStateException("Timed policy restoration is not yet complete");
     } catch (Exception e) {
       android.util.Log.e("TimedPolicyRestore", "Unable to restore timed policy; retrying", e);
       try { schedule(context, System.currentTimeMillis() + 15L * 60L * 1000L); }
@@ -65,6 +61,24 @@ public class TimedPolicyRestoreReceiver extends BroadcastReceiver {
         android.util.Log.e("TimedPolicyRestore", "Unable to schedule restoration retry", retryError);
       }
     }
+  }
+
+  /** Restores an expired snapshot synchronously; refuses to overwrite a still-active one. */
+  public static boolean restoreNow(Context context) throws Exception {
+    String saved = com.afwsamples.testdpc.common.AppSecurity.getTimedRestore(context);
+    if (saved == null) {
+      cancel(context);
+      return true;
+    }
+    JSONObject snapshot = new JSONObject(saved);
+    long expiresAt = snapshot.optLong("expiresAt", 0L);
+    if (expiresAt <= 0L) throw new IllegalStateException("Timed restore record has no expiry");
+    if (System.currentTimeMillis() < expiresAt) return false;
+    new TimedPolicyRestoreReceiver().restore(context, snapshot);
+    if (!com.afwsamples.testdpc.common.AppSecurity.setTimedRestore(context, null))
+      throw new IllegalStateException("Could not clear the restored policy snapshot");
+    cancel(context);
+    return true;
   }
 
   private void restore(Context context, JSONObject snapshot) throws Exception {

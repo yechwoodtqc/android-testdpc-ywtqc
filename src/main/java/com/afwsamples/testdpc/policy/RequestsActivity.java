@@ -190,6 +190,34 @@ public class RequestsActivity extends Activity {
   }
 
 
+  private boolean ensureNoActiveTimedRestore() {
+    String saved = AppSecurity.getTimedRestore(this);
+    if (saved == null) return true;
+    try {
+      JSONObject snapshot = new JSONObject(saved);
+      long expiresAt = snapshot.optLong("expiresAt", 0L);
+      if (expiresAt <= 0L) throw new IllegalStateException("The saved restoration record is invalid");
+      if (expiresAt > System.currentTimeMillis()) {
+        new AlertDialog.Builder(this).setTitle("A timed request is already active")
+            .setMessage("Wait for its scheduled restoration before submitting or applying another request.")
+            .setPositiveButton("OK", null).show();
+        return false;
+      }
+      if (!TimedPolicyRestoreReceiver.restoreNow(this)) {
+        new AlertDialog.Builder(this).setTitle("Previous restoration is still pending")
+            .setMessage("The previous timed policy could not be restored yet. No new request was applied.")
+            .setPositiveButton("OK", null).show();
+        return false;
+      }
+      return true;
+    } catch (Exception e) {
+      new AlertDialog.Builder(this).setTitle("Could not restore previous policy")
+          .setMessage(e.getMessage() + ". No new request was applied.")
+          .setPositiveButton("OK", null).show();
+      return false;
+    }
+  }
+
   private void submitRequest() {
     if (requestInProgress) return;
     if (requestVpn.isChecked() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
@@ -212,17 +240,7 @@ public class RequestsActivity extends Activity {
       new AlertDialog.Builder(this).setMessage("The approval URL must be the HTTPS Google Apps Script Web app URL ending in /exec.").setPositiveButton("OK", null).show();
       return;
     }
-    String restoreRecord = AppSecurity.getTimedRestore(this);
-    if (restoreRecord != null) {
-      try {
-        if (new JSONObject(restoreRecord).optLong("expiresAt", 0L) > System.currentTimeMillis()) {
-          new AlertDialog.Builder(this).setTitle("A timed request is already active")
-              .setMessage("Wait for the scheduled restoration before submitting another request.")
-              .setPositiveButton("OK", null).show();
-          return;
-        }
-      } catch (Exception ignored) { }
-    }
+    if (!ensureNoActiveTimedRestore()) return;
     try {
       if (appActions.size() != selectedApps.size()) {
         new AlertDialog.Builder(this).setTitle("Choose an action for every app")
@@ -440,6 +458,7 @@ public class RequestsActivity extends Activity {
       showApplyResult("TestDPC is not the device owner. The request was approved, but no policy changes were applied.");
       return;
     }
+    if (!ensureNoActiveTimedRestore()) return;
     ComponentName admin = new ComponentName(this, com.afwsamples.testdpc.DeviceAdminReceiver.class);
     long durationMs = durationMillis(payload.optString("duration", "Until manually changed"));
     if (payload.has("vpn") && durationMs > 0L
