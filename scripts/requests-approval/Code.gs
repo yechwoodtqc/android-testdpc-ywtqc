@@ -255,8 +255,31 @@ function confirmDecision_(p) {
 }
 
 function randomCode_() {
-  var hex = Utilities.getUuid().replace(/-/g, "").substring(0, 12);
-  return ("00000000" + (parseInt(hex,16) % 100000000)).slice(-8);
+  // Use UUID entropy rather than Math.random; rejection-sample to avoid modulo bias.
+  var alphabet = "0123456789";
+  var out = "";
+  while (out.length < 8) {
+    var hex = Utilities.getUuid().replace(/-/g, "");
+    for (var i = 0; i < hex.length && out.length < 8; i++) {
+      var value = parseInt(hex.charAt(i), 16);
+      if (value < 10) out += alphabet.charAt(value);
+    }
+  }
+  return out;
+}
+
+// Run once from the editor to create a high-entropy API key for Script Properties.
+function generateApiKey() {
+  var alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  var out = "";
+  while (out.length < 64) {
+    var hex = Utilities.getUuid().replace(/-/g, "");
+    for (var i = 0; i < hex.length && out.length < 64; i++) {
+      var value = parseInt(hex.charAt(i), 16);
+      if (value < 4) out += alphabet.charAt(value * 16 + parseInt(hex.charAt((i + 1) % hex.length), 16));
+    }
+  }
+  Logger.log(out);
 }
 function summarize_(payload) {
   var out = [];
