@@ -82,6 +82,7 @@ public class QuickAccessActivity extends Activity {
     scroll.setFillViewport(true);
     scroll.addView(root);
     setContentView(scroll);
+    if (root.getChildCount() > 2) root.getChildAt(2).requestFocus();
   }
 
   private int dp(int value) {
@@ -106,6 +107,6 @@ public class QuickAccessActivity extends Activity {
     });
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(58));
     lp.bottomMargin = dp(8); root.addView(b, lp);
-    if (root.getChildCount() == 3) b.requestFocus();
+
   }
 }
