@@ -58,7 +58,7 @@ function submit_(input, props) {
   for (var ai = 0; ai < payload.apps.length; ai++) {
     var app = payload.apps[ai] || {};
     var pkg = String(app.packageName || "");
-    if (!/^[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+$/.test(pkg)
+    if (!/^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+$/.test(pkg)
         || pkg === "com.afwsamples.testdpc"
         || ["Hide","Unhide","Suspend","Unsuspend"].indexOf(String(app.action || "")) < 0
         || String(app.label || "").length > 120 || seenApps[pkg]) {
@@ -233,8 +233,8 @@ function confirmDecision_(p) {
       MailApp.sendEmail({
         to:String(PropertiesService.getScriptProperties().getProperty("ADMIN_EMAIL")),
         subject:"TestDPC verification code for request " + record.id.substring(0,8),
-        body:"The request was approved. Give this 8-digit code to the user who submitted it:\\n\\n"
-          + code + "\\n\\nThe code expires in 15 minutes, works once, and is tied to the exact request."
+        body:"The request was approved. Give this 8-digit code to the user who submitted it:\n\n"
+          + code + "\n\nThe code expires in 15 minutes, works once, and is tied to the exact request."
       });
     } catch (mailError) {
       record.status = "code_delivery_failed";

@@ -48,13 +48,15 @@ public class InstallRestrictionRestoreReceiver extends BroadcastReceiver {
     }
     DevicePolicyManager dpm = (DevicePolicyManager)
         context.getSystemService(Context.DEVICE_POLICY_SERVICE);
-    if (dpm == null || !dpm.isDeviceOwnerApp(context.getPackageName())) return;
+    if (dpm == null || !dpm.isDeviceOwnerApp(context.getPackageName()))
+      throw new IllegalStateException("TestDPC is not currently the device owner");
     ComponentName admin = new ComponentName(context,
         com.afwsamples.testdpc.DeviceAdminReceiver.class);
     try {
       if (apps) dpm.addUserRestriction(admin, UserManager.DISALLOW_INSTALL_APPS);
       if (unknown) dpm.addUserRestriction(admin, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES);
-      prefs.edit().putBoolean(KEY_APPS, false).putBoolean(KEY_UNKNOWN, false).commit();
+      if (!prefs.edit().putBoolean(KEY_APPS, false).putBoolean(KEY_UNKNOWN, false).commit())
+        throw new IllegalStateException("Could not clear persisted installer restore state");
       if (alarms != null) alarms.cancel(pendingIntent(context));
     } catch (RuntimeException failure) {
       android.util.Log.e("InstallRestrictionRestore",

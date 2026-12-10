@@ -66,23 +66,29 @@ public class UpdatesActivity extends Activity {
       String error;
       @Override protected JSONObject doInBackground(Void... ignored) {
         try {
-          HttpURLConnection c=(HttpURLConnection)new URL(baseUrl).openConnection();
-          c.setConnectTimeout(15000); c.setReadTimeout(20000); c.setInstanceFollowRedirects(true);
-          int response=c.getResponseCode();
-          if(response!=200) throw new IllegalStateException("HTTP "+response);
-          if(!"https".equalsIgnoreCase(c.getURL().getProtocol()))
-            throw new SecurityException("Manifest redirects must remain HTTPS");
-          if(c.getContentLength()>1024*1024)
-            throw new IllegalStateException("Manifest exceeds the 1 MB limit");
-          InputStream in=c.getInputStream();
-          java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
-          byte[] buf=new byte[4096]; int n;
-          while((n=in.read(buf))!=-1) {
-            if(out.size()+n>1024*1024) throw new IllegalStateException("Manifest exceeds the 1 MB limit");
-            out.write(buf,0,n);
+          HttpURLConnection c=null;
+          InputStream in=null;
+          try {
+            c=(HttpURLConnection)new URL(baseUrl).openConnection();
+            c.setConnectTimeout(15000); c.setReadTimeout(20000); c.setInstanceFollowRedirects(true);
+            int response=c.getResponseCode();
+            if(response!=200) throw new IllegalStateException("HTTP "+response);
+            if(!"https".equalsIgnoreCase(c.getURL().getProtocol()))
+              throw new SecurityException("Manifest redirects must remain HTTPS");
+            if(c.getContentLength()>1024*1024)
+              throw new IllegalStateException("Manifest exceeds the 1 MB limit");
+            in=c.getInputStream();
+            java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
+            byte[] buf=new byte[4096]; int n;
+            while((n=in.read(buf))!=-1) {
+              if(out.size()+n>1024*1024) throw new IllegalStateException("Manifest exceeds the 1 MB limit");
+              out.write(buf,0,n);
+            }
+            return new JSONObject(new String(out.toByteArray(),"UTF-8"));
+          } finally {
+            try { if(in!=null) in.close(); } catch(Exception ignored) {}
+            if(c!=null) c.disconnect();
           }
-          in.close(); c.disconnect();
-          return new JSONObject(new String(out.toByteArray(),"UTF-8"));
         } catch(Exception e) { error=e.getClass().getSimpleName()+": "+e.getMessage(); return null; }
       }
       @Override protected void onPostExecute(JSONObject manifest) {
@@ -91,8 +97,15 @@ public class UpdatesActivity extends Activity {
           status.setText("Could not read the update manifest: "+(error==null?"invalid manifest":error));
           return;
         }
+        if(manifest.optInt("schemaVersion",1)!=1) {
+          status.setText("Unsupported update manifest schema version.");
+          return;
+        }
         JSONArray apps=manifest.optJSONArray("apps");
-        if(apps==null) { status.setText("The update manifest has no apps list."); return; }
+        if(apps==null || apps.length()>1000) {
+          status.setText("The update manifest has an invalid apps list.");
+          return;
+        }
         status.setText(apps.length()+" app update record(s) found.");
         for(int i=0;i<apps.length();i++) addManifestEntry(apps.optJSONObject(i));
       }
@@ -237,17 +250,20 @@ public class UpdatesActivity extends Activity {
   @Override protected void onActivityResult(int requestCode,int resultCode,Intent data) {
     super.onActivityResult(requestCode,resultCode,data);
     if(requestCode==901) {
-      restoreInstallRestrictions();
-      status.setText("Installer finished. Previous app-install restrictions have been restored.");
+      if(restoreInstallRestrictions())
+        status.setText("Installer finished. Previous app-install restrictions have been restored.");
     }
   }
 
-  private void restoreInstallRestrictions() {
-    try { InstallRestrictionRestoreReceiver.restoreNow(this); }
-    catch(RuntimeException e) {
+  private boolean restoreInstallRestrictions() {
+    try {
+      InstallRestrictionRestoreReceiver.restoreNow(this);
+      restoreInstallApps=false;restoreUnknownSources=false;
+      return true;
+    } catch(RuntimeException e) {
       status.setText("Install restrictions still need restoration: "+e.getMessage());
+      return false;
     }
-    restoreInstallApps=false;restoreUnknownSources=false;
   }
 
   private static boolean sameSigningCertificates(Signature[] candidate, Signature[] installed)

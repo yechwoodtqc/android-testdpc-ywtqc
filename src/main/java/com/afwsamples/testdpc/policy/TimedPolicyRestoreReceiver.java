@@ -112,7 +112,10 @@ public class TimedPolicyRestoreReceiver extends BroadcastReceiver {
         JSONArray allowed = snapshot.optJSONArray("vpnLockdownWhitelist");
         if (allowed != null) for (int i = 0; i < allowed.length(); i++) {
           String value = allowed.optString(i, "");
-          if (value.length() > 0) whitelist.add(value);
+          if (value.length() > 0) {
+            try { context.getPackageManager().getApplicationInfo(value, 0); whitelist.add(value); }
+            catch (android.content.pm.PackageManager.NameNotFoundException removed) { }
+          }
         }
         dpm.setAlwaysOnVpnPackage(admin, previous, snapshot.optBoolean("vpnLockdown", false), whitelist);
       } else {
