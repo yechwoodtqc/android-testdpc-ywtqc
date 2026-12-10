@@ -97,7 +97,12 @@ public class UpdatesActivity extends Activity {
     if(pkg.length()==0 || remoteVersion<0)return;
     long installed=0;
     try { installed=getPackageManager().getPackageInfo(pkg,0).versionCode; }
-    catch(PackageManager.NameNotFoundException ignored) {}
+    catch(PackageManager.NameNotFoundException missing) {
+      TextView notInstalled=new TextView(this);
+      notInstalled.setText(name+"\\nNot installed — this feed only updates apps already on this device.");
+      notInstalled.setPadding(0,dp(12),0,dp(8)); root.addView(notInstalled);
+      return;
+    }
     TextView label=new TextView(this);
     label.setText(name+"\nInstalled: "+installed+"   Available: "+remoteVersion);
     label.setTextSize(16); label.setPadding(0,dp(14),0,dp(4)); root.addView(label);
@@ -134,22 +139,24 @@ public class UpdatesActivity extends Activity {
           if(!hex(digest.digest()).equalsIgnoreCase(item.optString("sha256",""))) {
             file.delete(); throw new SecurityException("APK SHA-256 does not match the manifest");
           }
+          String packageName=item.optString("packageName","");
+          PackageInfo installedInfo;
+          try {
+            installedInfo=getPackageManager().getPackageInfo(packageName,PackageManager.GET_SIGNATURES);
+          } catch(PackageManager.NameNotFoundException missing) {
+            file.delete(); throw new SecurityException("Updates are only allowed for apps already installed");
+          }
           PackageInfo archive=getPackageManager().getPackageArchiveInfo(file.getAbsolutePath(),PackageManager.GET_SIGNATURES);
-          if(archive==null || !item.optString("packageName").equals(archive.packageName)) {
+          if(archive==null || !packageName.equals(archive.packageName)) {
             file.delete(); throw new SecurityException("APK package name does not match the manifest");
           }
-          if(archive.versionCode < item.optLong("versionCode")) {
-            file.delete(); throw new SecurityException("APK version is older than the manifest");
+          if(archive.versionCode <= installedInfo.versionCode
+              || archive.versionCode != item.optLong("versionCode")) {
+            file.delete(); throw new SecurityException("APK version must exactly match the manifest and be newer than the installed version");
           }
-          Signature[] signatures=archive.signatures;
-          if(signatures==null || signatures.length==0) {file.delete();throw new SecurityException("APK has no signing certificate");}
-          boolean certMatches=false;
-          String expected=item.optString("certificateSha256","");
-          for(Signature sig:signatures) {
-            String actual=hex(MessageDigest.getInstance("SHA-256").digest(sig.toByteArray()));
-            if(actual.equalsIgnoreCase(expected)) certMatches=true;
+          if(!sameSigningCertificates(archive.signatures,installedInfo.signatures)) {
+            file.delete(); throw new SecurityException("APK signing certificate does not match the currently installed app");
           }
-          if(!certMatches) {file.delete();throw new SecurityException("APK signing certificate does not match the trusted certificate");}
           return file;
         } catch(Exception e){error=e.getClass().getSimpleName()+": "+e.getMessage();return null;}
       }
@@ -209,6 +216,20 @@ public class UpdatesActivity extends Activity {
       if(restoreUnknownSources)dpm.addUserRestriction(admin,UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES);
     }
     restoreInstallApps=false;restoreUnknownSources=false;
+  }
+
+  private static boolean sameSigningCertificates(Signature[] candidate, Signature[] installed)
+      throws Exception {
+    if(candidate==null || installed==null || candidate.length==0
+        || candidate.length!=installed.length) return false;
+    java.util.ArrayList<String> a=new java.util.ArrayList<>();
+    java.util.ArrayList<String> b=new java.util.ArrayList<>();
+    for(Signature signature:candidate)
+      a.add(hex(MessageDigest.getInstance("SHA-256").digest(signature.toByteArray())));
+    for(Signature signature:installed)
+      b.add(hex(MessageDigest.getInstance("SHA-256").digest(signature.toByteArray())));
+    java.util.Collections.sort(a); java.util.Collections.sort(b);
+    return a.equals(b);
   }
 
   private static String hex(byte[] bytes) {
