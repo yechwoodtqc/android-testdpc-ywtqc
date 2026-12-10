@@ -39,11 +39,13 @@ public class InstallRestrictionRestoreReceiver extends BroadcastReceiver {
 
   public static void restoreNow(Context context) {
     AlarmManager alarms = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
-    if (alarms != null) alarms.cancel(pendingIntent(context));
     SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     boolean apps = prefs.getBoolean(KEY_APPS, false);
     boolean unknown = prefs.getBoolean(KEY_UNKNOWN, false);
-    if (!apps && !unknown) return;
+    if (!apps && !unknown) {
+      if (alarms != null) alarms.cancel(pendingIntent(context));
+      return;
+    }
     DevicePolicyManager dpm = (DevicePolicyManager)
         context.getSystemService(Context.DEVICE_POLICY_SERVICE);
     if (dpm == null || !dpm.isDeviceOwnerApp(context.getPackageName())) return;
@@ -53,6 +55,7 @@ public class InstallRestrictionRestoreReceiver extends BroadcastReceiver {
       if (apps) dpm.addUserRestriction(admin, UserManager.DISALLOW_INSTALL_APPS);
       if (unknown) dpm.addUserRestriction(admin, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES);
       prefs.edit().putBoolean(KEY_APPS, false).putBoolean(KEY_UNKNOWN, false).commit();
+      if (alarms != null) alarms.cancel(pendingIntent(context));
     } catch (RuntimeException failure) {
       android.util.Log.e("InstallRestrictionRestore",
           "Could not restore all installation restrictions; persisted state retained", failure);
