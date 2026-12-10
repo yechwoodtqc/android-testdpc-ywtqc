@@ -179,6 +179,7 @@ public class UpdatesActivity extends Activity {
       restoreInstallApps=restrictions!=null && restrictions.getBoolean(UserManager.DISALLOW_INSTALL_APPS,false);
       restoreUnknownSources=restrictions!=null && restrictions.getBoolean(UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES,false);
       try {
+        InstallRestrictionRestoreReceiver.schedule(this,restoreInstallApps,restoreUnknownSources);
         if(restoreInstallApps)dpm.clearUserRestriction(admin,UserManager.DISALLOW_INSTALL_APPS);
         if(restoreUnknownSources)dpm.clearUserRestriction(admin,UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES);
       } catch(Exception e) {
@@ -208,12 +209,9 @@ public class UpdatesActivity extends Activity {
   }
 
   private void restoreInstallRestrictions() {
-    if(!restoreInstallApps && !restoreUnknownSources)return;
-    DevicePolicyManager dpm=(DevicePolicyManager)getSystemService(DEVICE_POLICY_SERVICE);
-    ComponentName admin=new ComponentName(this,com.afwsamples.testdpc.DeviceAdminReceiver.class);
-    if(dpm!=null && dpm.isDeviceOwnerApp(getPackageName())) {
-      if(restoreInstallApps)dpm.addUserRestriction(admin,UserManager.DISALLOW_INSTALL_APPS);
-      if(restoreUnknownSources)dpm.addUserRestriction(admin,UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES);
+    try { InstallRestrictionRestoreReceiver.restoreNow(this); }
+    catch(RuntimeException e) {
+      status.setText("Install restrictions still need restoration: "+e.getMessage());
     }
     restoreInstallApps=false;restoreUnknownSources=false;
   }
