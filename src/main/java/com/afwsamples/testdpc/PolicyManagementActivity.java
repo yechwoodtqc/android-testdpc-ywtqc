@@ -212,19 +212,7 @@ public class PolicyManagementActivity extends DumpableActivity
     root.addView(authenticator, ap);
     authenticator.setOnClickListener(v -> showTotpSettings());
 
-    Button continueButton = new Button(this);
-    continueButton.setText("Continue without password");
-    continueButton.setAllCaps(false);
-    continueButton.setTextSize(15);
-    LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, 50 * dp);
-    cp.topMargin = 18 * dp;
-    root.addView(continueButton, cp);
-    continueButton.setOnClickListener(v -> {
-      mUnlocked = true;
-      startMainContent();
-    });
-
-    addLockedOptions(root);
+    // No bypass: policy access stays unavailable until a password or authenticator is configured.
     setContentView(root);
   }
 
@@ -274,7 +262,7 @@ public class PolicyManagementActivity extends DumpableActivity
     root.addView(unlock, unlockParams);
     unlock.setOnClickListener(v -> showModernPasswordPage());
 
-    addLockedOptions(root);
+    // Do not expose policy-changing shortcuts before authentication.
     setContentView(root);
   }
 
