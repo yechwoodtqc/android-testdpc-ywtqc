@@ -124,23 +124,7 @@
         </intent-filter>
       </activity>
 
-        <activity
-                android:name=".SetupManagementActivity"
-                android:theme="@style/SudThemeGlifV3.Light"
-                android:label="@string/setup_app_name"
-                android:taskAffinity="">
-        </activity>
-
-        <activity-alias
-                android:name=".SetupManagementLaunchActivity"
-                android:exported="true"
-                android:targetActivity=".SetupManagementActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN"/>
-                <category android:name="android.intent.category.LAUNCHER"/>
-                <category android:name="android.intent.category.INFO"/>
-            </intent-filter>
-        </activity-alias>
+        <!-- The separate setup launcher is intentionally removed. -->
 
         <activity
                 android:name=".AddAccountActivity"
