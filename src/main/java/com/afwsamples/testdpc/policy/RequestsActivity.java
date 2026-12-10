@@ -296,6 +296,15 @@ public class RequestsActivity extends Activity {
       vpn.put("action", action);
       if ("Enable Always-on VPN".equals(action)) {
         String selectedPackage = AppSecurity.getEnforcedVpnPackage(this);
+        if (selectedPackage == null || selectedPackage.length() == 0) {
+          DevicePolicyManager currentDpm = (DevicePolicyManager)getSystemService(DEVICE_POLICY_SERVICE);
+          if (currentDpm != null && currentDpm.isDeviceOwnerApp(getPackageName())) {
+            selectedPackage = currentDpm.getAlwaysOnVpnPackage(new ComponentName(this,
+                com.afwsamples.testdpc.DeviceAdminReceiver.class));
+            if (selectedPackage != null && selectedPackage.length() > 0)
+              AppSecurity.setEnforcedVpnPackage(this, selectedPackage);
+          }
+        }
         if (selectedPackage == null || selectedPackage.length() == 0)
           throw new IllegalStateException("Select a VPN app in the full policy editor before requesting Enable Always-on VPN.");
         vpn.put("packageName", selectedPackage);
@@ -554,10 +563,12 @@ public class RequestsActivity extends Activity {
       if (pkg.length() == 0) continue;
       JSONObject state = new JSONObject();
       state.put("packageName", pkg);
-      state.put("hidden", dpm.isApplicationHidden(admin, pkg));
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-        try { state.put("suspended", dpm.isPackageSuspended(admin, pkg)); }
-        catch (Exception ignored) { state.put("suspended", false); }
+      String action = app.optString("action", "");
+      if ("Hide".equals(action) || "Unhide".equals(action))
+        state.put("hidden", dpm.isApplicationHidden(admin, pkg));
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
+          && ("Suspend".equals(action) || "Unsuspend".equals(action))) {
+        state.put("suspended", dpm.isPackageSuspended(admin, pkg));
       }
       appStates.put(state);
     }

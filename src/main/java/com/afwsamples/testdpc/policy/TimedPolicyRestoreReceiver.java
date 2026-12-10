@@ -83,12 +83,22 @@ public class TimedPolicyRestoreReceiver extends BroadcastReceiver {
       if (pkg.length() == 0) continue;
       try { context.getPackageManager().getApplicationInfo(pkg, 0); }
       catch (android.content.pm.PackageManager.NameNotFoundException removed) { continue; }
-      boolean hiddenRestored = dpm.setApplicationHidden(admin, pkg, app.optBoolean("hidden"));
-      if (!hiddenRestored) throw new IllegalStateException("Could not restore hidden state for " + pkg);
+      if (app.has("hidden")) {
+        boolean wantedHidden = app.optBoolean("hidden");
+        if (dpm.isApplicationHidden(admin, pkg) != wantedHidden) {
+          boolean restored = dpm.setApplicationHidden(admin, pkg, wantedHidden);
+          if (!restored && dpm.isApplicationHidden(admin, pkg) != wantedHidden)
+            throw new IllegalStateException("Could not restore hidden state for " + pkg);
+        }
+      }
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && app.has("suspended")) {
-        String[] failed = dpm.setPackagesSuspended(admin, new String[]{pkg}, app.optBoolean("suspended"));
-        if (failed != null && failed.length > 0)
-          throw new IllegalStateException("Could not restore suspended state for " + pkg);
+        boolean wantedSuspended = app.optBoolean("suspended");
+        if (dpm.isPackageSuspended(admin, pkg) != wantedSuspended) {
+          String[] failed = dpm.setPackagesSuspended(admin, new String[]{pkg}, wantedSuspended);
+          if (failed != null && failed.length > 0
+              && dpm.isPackageSuspended(admin, pkg) != wantedSuspended)
+            throw new IllegalStateException("Could not restore suspended state for " + pkg);
+        }
       }
     }
 
