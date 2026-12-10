@@ -84,6 +84,12 @@
       <activity android:name=".policy.QuickAccessSettingsActivity" android:exported="false" android:label="Settings" />
       <activity android:name=".policy.RequestsActivity" android:exported="false" android:label="Requests" />
       <activity android:name=".policy.UpdatesActivity" android:exported="false" android:label="Updates" />
+      <receiver android:name=".policy.InstallRestrictionRestoreReceiver" android:enabled="true" android:exported="false">
+        <intent-filter>
+          <action android:name="com.afwsamples.testdpc.action.RESTORE_INSTALL_RESTRICTIONS" />
+          <action android:name="android.intent.action.BOOT_COMPLETED" />
+        </intent-filter>
+      </receiver>
       <receiver android:name=".policy.TimedPolicyRestoreReceiver" android:enabled="true" android:exported="false">
         <intent-filter>
           <action android:name="com.afwsamples.testdpc.action.RESTORE_TIMED_POLICY" />
