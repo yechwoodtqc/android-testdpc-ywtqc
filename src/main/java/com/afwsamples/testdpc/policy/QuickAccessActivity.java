@@ -13,6 +13,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import com.afwsamples.testdpc.PolicyManagementActivity;
+import com.afwsamples.testdpc.common.DpadFocus;
 
 public class QuickAccessActivity extends Activity {
   private static final String KEY_HIDE = "hide_apps";
@@ -90,6 +91,7 @@ public class QuickAccessActivity extends Activity {
   private void addButton(LinearLayout root, String label, String key) {
     Button b = new Button(this);
     b.setText(label); b.setAllCaps(false); b.setTextSize(16);
+    DpadFocus.apply(b);
     b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
     b.setOnClickListener(v -> {
       if ("shizuku".equals(key)) {
@@ -104,5 +106,6 @@ public class QuickAccessActivity extends Activity {
     });
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(58));
     lp.bottomMargin = dp(8); root.addView(b, lp);
+    if (root.getChildCount() == 3) b.requestFocus();
   }
 }
