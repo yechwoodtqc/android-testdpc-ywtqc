@@ -56,7 +56,8 @@ public class TimedPolicyRestoreReceiver extends BroadcastReceiver {
         return;
       }
       restore(context, snapshot);
-      com.afwsamples.testdpc.common.AppSecurity.setTimedRestore(context, null);
+      if (!com.afwsamples.testdpc.common.AppSecurity.setTimedRestore(context, null))
+        throw new IllegalStateException("Could not clear the restored policy snapshot");
     } catch (Exception e) {
       android.util.Log.e("TimedPolicyRestore", "Unable to restore timed policy; retrying", e);
       try { schedule(context, System.currentTimeMillis() + 15L * 60L * 1000L); }

@@ -130,7 +130,10 @@ public final class VpnEnforcementService extends Service {
         return;
       }
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        dpm.setAlwaysOnVpnPackage(admin, remembered, true, Collections.singleton("com.android.settings"));
+        java.util.Set<String> whitelist = dpm.getAlwaysOnVpnLockdownWhitelist(admin);
+        if (whitelist == null || whitelist.isEmpty())
+          whitelist = Collections.singleton("com.android.settings");
+        dpm.setAlwaysOnVpnPackage(admin, remembered, true, whitelist);
       } else {
         dpm.setAlwaysOnVpnPackage(admin, remembered, true);
       }

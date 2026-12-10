@@ -192,6 +192,14 @@ public class RequestsActivity extends Activity {
 
   private void submitRequest() {
     if (requestInProgress) return;
+    if (requestVpn.isChecked() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
+        && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+        && !"Until manually changed".equals(String.valueOf(duration.getSelectedItem()))) {
+      new AlertDialog.Builder(this).setTitle("Timed VPN restoration unavailable")
+          .setMessage("Android 7–9 cannot report the previous Always-on VPN lockdown state. Choose Until manually changed for VPN requests on these Android versions.")
+          .setPositiveButton("OK", null).show();
+      return;
+    }
     String endpoint = AppSecurity.getRequestsServiceUrl(this);
     String apiKey = AppSecurity.getRequestsApiKey(this);
     if (endpoint.length() == 0 || apiKey.length() < 32) {
@@ -440,7 +448,8 @@ public class RequestsActivity extends Activity {
         JSONObject snapshot = capturePolicySnapshot(dpm, admin, payload);
         long expiry = System.currentTimeMillis() + durationMs;
         snapshot.put("expiresAt", expiry);
-        AppSecurity.setTimedRestore(this, snapshot.toString());
+        if (!AppSecurity.setTimedRestore(this, snapshot.toString()))
+          throw new IllegalStateException("Could not persist the policy restore snapshot");
         TimedPolicyRestoreReceiver.schedule(this, expiry);
       } catch (Exception e) {
         AppSecurity.setTimedRestore(this, null);
@@ -492,7 +501,13 @@ public class RequestsActivity extends Activity {
             if (packageName.length() == 0) {
               result.append("No VPN app was included in the approved request. ");
             } else {
-              dpm.setAlwaysOnVpnPackage(admin, packageName, true);
+              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                java.util.Set<String> whitelist = dpm.getAlwaysOnVpnLockdownWhitelist(admin);
+                if (whitelist == null) whitelist = new java.util.HashSet<>();
+                dpm.setAlwaysOnVpnPackage(admin, packageName, true, whitelist);
+              } else {
+                dpm.setAlwaysOnVpnPackage(admin, packageName, true);
+              }
               AppSecurity.setVpnEnforcement(this, packageName);
               com.afwsamples.testdpc.VpnEnforcementService.enable(this);
             }

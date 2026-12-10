@@ -78,9 +78,9 @@ public final class AppSecurity {
   public static String getTimedRestore(Context c) {
     return prefs(c).getString(KEY_TIMED_RESTORE, null);
   }
-  public static void setTimedRestore(Context c, String value) {
-    if (value == null) prefs(c).edit().remove(KEY_TIMED_RESTORE).commit();
-    else prefs(c).edit().putString(KEY_TIMED_RESTORE, value).commit();
+  public static boolean setTimedRestore(Context c, String value) {
+    if (value == null) return prefs(c).edit().remove(KEY_TIMED_RESTORE).commit();
+    return prefs(c).edit().putString(KEY_TIMED_RESTORE, value).commit();
   }
   public static boolean shouldShowAndroidAuto(Context c) {
     return prefs(c).getBoolean(KEY_SHOW_ANDROID_AUTO, true);
