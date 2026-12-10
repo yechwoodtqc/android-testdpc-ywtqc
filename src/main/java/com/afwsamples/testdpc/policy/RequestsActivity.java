@@ -364,7 +364,7 @@ public class RequestsActivity extends Activity {
           return;
         }
         JSONObject approved = result.optJSONObject("approvedPayload");
-        if (approved == null || !approved.similar(pendingPayload)
+        if (approved == null || !jsonEquals(approved, pendingPayload)
             || !pendingPayloadHash.equals(result.optString("payloadHash"))) {
           new AlertDialog.Builder(RequestsActivity.this).setTitle("Request mismatch")
               .setMessage("The server response did not match the exact request. No policy changes were made.")
@@ -374,6 +374,36 @@ public class RequestsActivity extends Activity {
         applyApprovedPayload(approved);
       }
     });
+  }
+
+
+  // JSONObject.similar() is not available on every Android API level supported here.
+  // Compare JSON recursively so object key order is irrelevant and array order is preserved.
+  private static boolean jsonEquals(Object left, Object right) {
+    if (left == right) return true;
+    if (left == null || right == null) return false;
+    if (left == JSONObject.NULL || right == JSONObject.NULL)
+      return left == JSONObject.NULL && right == JSONObject.NULL;
+    if (left instanceof JSONObject && right instanceof JSONObject) {
+      JSONObject a = (JSONObject) left, b = (JSONObject) right;
+      if (a.length() != b.length()) return false;
+      java.util.Iterator<String> keys = a.keys();
+      while (keys.hasNext()) {
+        String key = keys.next();
+        if (!b.has(key) || !jsonEquals(a.opt(key), b.opt(key))) return false;
+      }
+      return true;
+    }
+    if (left instanceof JSONArray && right instanceof JSONArray) {
+      JSONArray a = (JSONArray) left, b = (JSONArray) right;
+      if (a.length() != b.length()) return false;
+      for (int i = 0; i < a.length(); i++)
+        if (!jsonEquals(a.opt(i), b.opt(i))) return false;
+      return true;
+    }
+    if (left instanceof Number && right instanceof Number)
+      return Double.compare(((Number) left).doubleValue(), ((Number) right).doubleValue()) == 0;
+    return left.equals(right);
   }
 
   private void applyApprovedPayload(JSONObject payload) {
