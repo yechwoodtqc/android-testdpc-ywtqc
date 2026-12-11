@@ -22,7 +22,7 @@ public final class DpadFocus {
     outline.setCornerRadius(8f);
     outline.setStroke(3, FOCUS_COLOR);
     final LayerDrawable focused = new LayerDrawable(new Drawable[] {base, outline});
-    focused.setLayerInset(1, 1, 1, 1);
+    focused.setLayerInset(1, 1, 1, 1, 1);
     view.setFocusable(true);
     view.setFocusableInTouchMode(true);
     view.setOnFocusChangeListener((v, hasFocus) -> {
